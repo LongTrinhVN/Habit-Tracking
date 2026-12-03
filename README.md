@@ -10,7 +10,7 @@ Personal Android habit tracker with a home screen widget. Native Java, no third-
 - English (default) and Vietnamese
 
 ## Build
-GitHub Actions (`.github/workflows/build.yml`) runs on every push. Download the `GymTrack` artifact; it contains `GymTrack.apk`.
+GitHub Actions (`.github/workflows/build.yml`) runs on every push. Builds from `main` are also published to [Releases](../../releases) as `GymTrack.apk` (direct download, no zip).
 
 ## Code map (`app/src/main/java/vn/longtrinh/gymtrack/`)
 | File | Role |
