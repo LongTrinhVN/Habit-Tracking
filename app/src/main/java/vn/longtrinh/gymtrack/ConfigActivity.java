@@ -4,7 +4,9 @@ import android.app.Activity;
 import android.appwidget.AppWidgetManager;
 import android.content.Intent;
 import android.os.Bundle;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.Spinner;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -48,7 +50,7 @@ public class ConfigActivity extends Activity {
         TextView label = new TextView(this);
         SeekBar alpha = new SeekBar(this);
         alpha.setMax(100);
-        alpha.setProgress(s.prefs.getInt("alpha_" + widget, 55));
+        alpha.setProgress(s.prefs.getInt("alpha_" + widget, s.prefs.getInt("alpha_default", 55)));
         String text = s.t("Background opacity: ", "Độ đậm của nền: ");
         label.setText(text + alpha.getProgress() + "%");
         alpha.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -58,6 +60,13 @@ public class ConfigActivity extends Activity {
         });
         box.addView(label);
         box.addView(alpha);
+        TextView colorLabel = new TextView(this);
+        colorLabel.setText(s.t("Background colour", "Màu nền"));
+        box.addView(colorLabel);
+        Spinner background = new Spinner(this);
+        background.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, s.backgroundNames()));
+        background.setSelection(s.prefs.getInt("bg_" + widget, s.prefs.getInt("bg_default", 0)));
+        box.addView(background);
         Button ok = new Button(this);
         ok.setText("OK");
         ok.setEnabled(!habits.isEmpty());
@@ -65,6 +74,7 @@ public class ConfigActivity extends Activity {
             s.prefs.edit()
                     .putString("widget_" + widget, habits.get(group.getCheckedRadioButtonId() - 1).optString("id"))
                     .putInt("alpha_" + widget, alpha.getProgress())
+                    .putInt("bg_" + widget, background.getSelectedItemPosition())
                     .apply();
             GymWidget.update(this, AppWidgetManager.getInstance(this), widget);
             setResult(RESULT_OK, new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget));

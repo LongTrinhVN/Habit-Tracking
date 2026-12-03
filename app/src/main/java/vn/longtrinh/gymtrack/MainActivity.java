@@ -2,6 +2,10 @@ package vn.longtrinh.gymtrack;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
+import android.content.SharedPreferences;
+import android.widget.SeekBar;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -70,7 +74,8 @@ public class MainActivity extends Activity {
         render();
     }
 
-    private static final int BG = 0xFF0E1013, CARD = 0xFF1A1D23, SOFT = 0xFF272B33, TEXT = 0xFFF3F4F6, MUTED = 0xFF9CA3AF, DARK = 0xFF101216;
+    private int BG, CARD, SOFT;
+    private static final int TEXT = 0xFFF3F4F6, MUTED = 0xFF9CA3AF, DARK = 0xFF101216;
 
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
@@ -146,6 +151,11 @@ public class MainActivity extends Activity {
     private void render() {
         int scrollY = scroll == null ? 0 : scroll.getScrollY();
         s = new Store(this);
+        BG = s.background("app_bg");
+        CARD = lighten(BG, 0.06f);
+        SOFT = lighten(BG, 0.12f);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
         List<JSONObject> habits = s.habits();
         JSONObject h = s.habit(selected);
         if (h == null && !habits.isEmpty()) h = habits.get(0);
@@ -200,6 +210,8 @@ public class MainActivity extends Activity {
             s.prefs.edit().putString("lang", vi ? "en" : "vi").apply();
             changed();
         });
+        names.add(s.t("Appearance", "Giao diện"));
+        actions.add(this::appearance);
         if (h != null) {
             String id = h.optString("id");
             int goal = s.prefs.getInt("goal_" + id, 0);
@@ -222,6 +234,75 @@ public class MainActivity extends Activity {
             }));
         }
         new AlertDialog.Builder(this).setItems(names.toArray(new String[0]), (d, which) -> actions.get(which).run()).show();
+    }
+
+    private static int lighten(int color, float amount) {
+        int r = (color >> 16) & 255, g = (color >> 8) & 255, b = color & 255;
+        r += (int) ((255 - r) * amount);
+        g += (int) ((255 - g) * amount);
+        b += (int) ((255 - b) * amount);
+        return 0xFF000000 | r << 16 | g << 8 | b;
+    }
+
+    private Spinner backgroundPicker(String key) {
+        Spinner spinner = new Spinner(this);
+        spinner.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, s.backgroundNames()) {
+            @Override
+            public View getView(int position, View convert, ViewGroup parent) {
+                return dot(super.getView(position, convert, parent), Store.BACKGROUNDS[position]);
+            }
+
+            @Override
+            public View getDropDownView(int position, View convert, ViewGroup parent) {
+                return dot(super.getDropDownView(position, convert, parent), Store.BACKGROUNDS[position]);
+            }
+        });
+        spinner.setSelection(s.prefs.getInt(key, 0));
+        return spinner;
+    }
+
+    /** App colour, plus colour and opacity applied to every widget on the home screen. */
+    private void appearance() {
+        LinearLayout box = column();
+        box.setPadding(dp(24), dp(12), dp(24), 0);
+        Spinner app = backgroundPicker("app_bg");
+        Spinner widget = backgroundPicker("bg_default");
+        SeekBar alpha = new SeekBar(this);
+        alpha.setMax(100);
+        alpha.setProgress(s.prefs.getInt("alpha_default", 55));
+        TextView label = new TextView(this);
+        String title = s.t("Widget background opacity: ", "Độ đậm nền widget: ");
+        label.setText(title + alpha.getProgress() + "%");
+        alpha.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar bar, int value, boolean user) { label.setText(title + value + "%"); }
+            public void onStartTrackingTouch(SeekBar bar) { }
+            public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        TextView appLabel = new TextView(this);
+        appLabel.setText(s.t("App background", "Màu nền app"));
+        TextView widgetLabel = new TextView(this);
+        widgetLabel.setText(s.t("Widget background", "Màu nền widget"));
+        box.addView(appLabel);
+        box.addView(app);
+        box.addView(widgetLabel, top(12));
+        box.addView(widget);
+        box.addView(label, top(12));
+        box.addView(alpha);
+        new AlertDialog.Builder(this)
+                .setView(box)
+                .setPositiveButton("OK", (d, which) -> {
+                    SharedPreferences.Editor edit = s.prefs.edit()
+                            .putInt("app_bg", app.getSelectedItemPosition())
+                            .putInt("bg_default", widget.getSelectedItemPosition())
+                            .putInt("alpha_default", alpha.getProgress());
+                    for (int id : AppWidgetManager.getInstance(this).getAppWidgetIds(new ComponentName(this, GymWidget.class))) {
+                        edit.putInt("bg_" + id, widget.getSelectedItemPosition()).putInt("alpha_" + id, alpha.getProgress());
+                    }
+                    edit.apply();
+                    changed();
+                })
+                .setNegativeButton(s.t("Cancel", "Huỷ"), null)
+                .show();
     }
 
     private void detail(LinearLayout box, JSONObject h) {
@@ -364,8 +445,13 @@ public class MainActivity extends Activity {
     }
 
     private View swatch(View view, String name) {
-        GradientDrawable dot = round(Store.color(name), 12);
+        return dot(view, Store.color(name));
+    }
+
+    private View dot(View view, int color) {
+        GradientDrawable dot = round(color, 12);
         dot.setSize(dp(24), dp(24));
+        dot.setStroke(dp(1), 0xFF9CA3AF);
         TextView t = (TextView) view;
         t.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null);
         t.setCompoundDrawablePadding(dp(12));

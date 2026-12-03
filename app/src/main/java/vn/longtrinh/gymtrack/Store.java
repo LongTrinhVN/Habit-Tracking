@@ -54,6 +54,18 @@ final class Store {
         }
     }
 
+    /** Dark backgrounds only, so the white text stays readable. */
+    static final int[] BACKGROUNDS = {0xFF0E1013, 0xFF000000, 0xFF111C36, 0xFF0F241B, 0xFF241533, 0xFF2A1A14};
+
+    String[] backgroundNames() {
+        return t("Charcoal,Black,Navy,Forest,Plum,Brown", "Xám than,Đen,Xanh navy,Xanh rêu,Tím,Nâu").split(",");
+    }
+
+    int background(String key) {
+        int i = prefs.getInt(key, 0);
+        return BACKGROUNDS[i >= 0 && i < BACKGROUNDS.length ? i : 0];
+    }
+
     String t(String en, String vi) {
         return "vi".equals(prefs.getString("lang", "en")) ? vi : en;
     }

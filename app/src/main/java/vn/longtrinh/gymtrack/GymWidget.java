@@ -44,7 +44,7 @@ public class GymWidget extends AppWidgetProvider {
     @Override
     public void onDeleted(Context c, int[] ids) {
         Store s = new Store(c);
-        for (int id : ids) s.prefs.edit().remove("widget_" + id).remove("alpha_" + id).apply();
+        for (int id : ids) s.prefs.edit().remove("widget_" + id).remove("alpha_" + id).remove("bg_" + id).apply();
     }
 
     static void updateAll(Context c) {
@@ -57,7 +57,8 @@ public class GymWidget extends AppWidgetProvider {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
         String habitId = s.prefs.getString("widget_" + id, "");
         JSONObject h = s.habit(habitId);
-        v.setInt(R.id.bg, "setImageAlpha", s.prefs.getInt("alpha_" + id, 55) * 255 / 100);
+        v.setInt(R.id.bg, "setColorFilter", s.background(s.prefs.contains("bg_" + id) ? "bg_" + id : "bg_default"));
+        v.setInt(R.id.bg, "setImageAlpha", s.prefs.getInt("alpha_" + id, s.prefs.getInt("alpha_default", 55)) * 255 / 100);
         PendingIntent open = PendingIntent.getActivity(c, id, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         v.setOnClickPendingIntent(R.id.grid, open);
         if (h == null) {
