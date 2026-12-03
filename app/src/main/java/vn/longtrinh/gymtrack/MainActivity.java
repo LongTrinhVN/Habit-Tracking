@@ -3,13 +3,16 @@ package vn.longtrinh.gymtrack;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
-import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
 import android.widget.ArrayAdapter;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -23,6 +26,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -33,6 +37,8 @@ public class MainActivity extends Activity {
     private Store s;
     private String selected;
     private YearMonth month = YearMonth.now();
+    private int chartYear = LocalDate.now().getYear();
+    private ScrollView scroll;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -40,6 +46,7 @@ public class MainActivity extends Activity {
         if (state != null) {
             selected = state.getString("selected");
             month = YearMonth.parse(state.getString("month"));
+            chartYear = state.getInt("year");
         }
     }
 
@@ -48,6 +55,7 @@ public class MainActivity extends Activity {
         super.onSaveInstanceState(out);
         out.putString("selected", selected);
         out.putString("month", month.toString());
+        out.putInt("year", chartYear);
     }
 
     @Override
@@ -61,65 +69,158 @@ public class MainActivity extends Activity {
         render();
     }
 
-    private LinearLayout row(View... views) {
-        LinearLayout r = new LinearLayout(this);
-        for (View v : views) r.addView(v, new LinearLayout.LayoutParams(0, -2, 1));
-        return r;
+    private static final int BG = 0xFF0E1013, CARD = 0xFF1A1D23, SOFT = 0xFF272B33, TEXT = 0xFFF3F4F6, MUTED = 0xFF9CA3AF, DARK = 0xFF101216;
+
+    private int dp(float v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
-    private Button button(String text, Runnable action) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setMinWidth(0);
-        b.setMinimumWidth(0);
-        b.setPadding(0, 0, 0, 0);
-        b.setOnClickListener(v -> action.run());
-        return b;
+    private GradientDrawable round(int color, float radius) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radius));
+        return g;
     }
 
-    private TextView text(String value, int size) {
+    private TextView text(String value, float size, int color, boolean bold) {
         TextView t = new TextView(this);
         t.setText(value);
         t.setTextSize(size);
-        t.setPadding(0, 16, 0, 16);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
         return t;
     }
 
+    private TextView pill(String value, int background, int color, Runnable action) {
+        TextView t = text(value, 15, color, true);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(round(background, 22));
+        t.setMinHeight(dp(44));
+        t.setMinWidth(dp(44));
+        t.setPadding(dp(14), 0, dp(14), 0);
+        t.setOnClickListener(v -> action.run());
+        return t;
+    }
+
+    private LinearLayout column() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    private LinearLayout row() {
+        LinearLayout l = new LinearLayout(this);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        return l;
+    }
+
+    private LinearLayout.LayoutParams top(int margin) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.topMargin = dp(margin);
+        return p;
+    }
+
+    private LinearLayout.LayoutParams weight() {
+        return new LinearLayout.LayoutParams(0, -2, 1);
+    }
+
+    private LinearLayout card(LinearLayout parent) {
+        LinearLayout c = column();
+        c.setBackground(round(CARD, 20));
+        c.setPadding(dp(12), dp(12), dp(12), dp(12));
+        parent.addView(c, top(12));
+        return c;
+    }
+
+    private LinearLayout stepper(String title, Runnable back, Runnable next) {
+        LinearLayout r = row();
+        r.addView(pill("‹", SOFT, TEXT, back));
+        TextView t = text(title, 16, TEXT, true);
+        t.setGravity(Gravity.CENTER);
+        r.addView(t, weight());
+        r.addView(pill("›", SOFT, TEXT, next));
+        return r;
+    }
+
     private void render() {
+        int scrollY = scroll == null ? 0 : scroll.getScrollY();
         s = new Store(this);
         List<JSONObject> habits = s.habits();
         JSONObject h = s.habit(selected);
         if (h == null && !habits.isEmpty()) h = habits.get(0);
         selected = h == null ? null : h.optString("id");
 
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(32, 32, 32, 32);
+        LinearLayout box = column();
+        box.setPadding(dp(14), dp(14), dp(14), dp(24));
 
-        boolean vi = "vi".equals(s.prefs.getString("lang", "en"));
-        box.addView(row(
-                button("Import", this::pickImport),
-                button("Export", this::pickExport),
-                button(vi ? "English" : "Tiếng Việt", () -> {
-                    s.prefs.edit().putString("lang", vi ? "en" : "vi").apply();
-                    changed();
-                })));
-        box.addView(button(s.t("+ New track", "+ Track mới"), () -> editDialog(null)));
+        LinearLayout header = row();
+        header.addView(text("Gym Track", 22, TEXT, true), weight());
+        JSONObject current = h;
+        header.addView(pill("⋮", CARD, TEXT, () -> menu(current)));
+        box.addView(header);
+
+        LinearLayout chips = row();
         for (JSONObject item : habits) {
             String id = item.optString("id");
-            Button b = button((id.equals(selected) ? "● " : "") + item.optString("name"), () -> {
+            boolean on = id.equals(selected);
+            int color = Store.color(item.optString("color"));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+            p.rightMargin = dp(8);
+            chips.addView(pill(item.optString("name"), on ? color : CARD, on ? DARK : color, () -> {
                 selected = id;
                 render();
-            });
-            b.setTextColor(Store.color(item.optString("color")));
-            box.addView(b);
+            }), p);
         }
+        chips.addView(pill("+", CARD, TEXT, () -> editDialog(null)));
+        HorizontalScrollView side = new HorizontalScrollView(this);
+        side.setHorizontalScrollBarEnabled(false);
+        side.addView(chips);
+        box.addView(side, top(12));
+
         if (h != null) detail(box, h);
 
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
+        scroll.setBackgroundColor(BG);
         scroll.addView(box);
         setContentView(scroll);
+        scroll.post(() -> scroll.scrollTo(0, scrollY));
+    }
+
+    private void menu(JSONObject h) {
+        boolean vi = "vi".equals(s.prefs.getString("lang", "en"));
+        List<String> names = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        names.add("Import");
+        actions.add(this::pickImport);
+        names.add("Export");
+        actions.add(this::pickExport);
+        names.add(vi ? "English" : "Tiếng Việt");
+        actions.add(() -> {
+            s.prefs.edit().putString("lang", vi ? "en" : "vi").apply();
+            changed();
+        });
+        if (h != null) {
+            String id = h.optString("id");
+            int goal = s.prefs.getInt("goal_" + id, 0);
+            names.add(s.t("Weekly goal: ", "Mục tiêu tuần: ") + (goal == 0 ? s.t("off", "tắt") : goal));
+            actions.add(() -> {
+                String[] options = new String[8];
+                options[0] = s.t("Off", "Tắt");
+                for (int i = 1; i < 8; i++) options[i] = String.valueOf(i);
+                new AlertDialog.Builder(this).setItems(options, (dialog, which) -> {
+                    s.prefs.edit().putInt("goal_" + id, which).apply();
+                    changed();
+                }).show();
+            });
+            names.add(s.t("Edit track", "Sửa track"));
+            actions.add(() -> editDialog(h));
+            names.add(s.t("Delete track", "Xoá track"));
+            actions.add(() -> confirm(s.t("Delete this track and all its history?", "Xoá track này và toàn bộ lịch sử?"), () -> {
+                s.deleteHabit(id);
+                changed();
+            }));
+        }
+        new AlertDialog.Builder(this).setItems(names.toArray(new String[0]), (d, which) -> actions.get(which).run()).show();
     }
 
     private void detail(LinearLayout box, JSONObject h) {
@@ -127,81 +228,92 @@ public class MainActivity extends Activity {
         int color = Store.color(h.optString("color"));
         TreeSet<LocalDate> days = s.days(id);
         LocalDate today = LocalDate.now();
+        boolean done = days.contains(today);
 
-        box.addView(text(h.optString("name"), 24));
-        box.addView(button(days.contains(today) ? s.t("✓ Done today", "✓ Đã tập hôm nay") : s.t("Tick today", "Tick hôm nay"), () -> {
-            s.toggle(id, LocalDate.now());
-            changed();
-        }));
-
-        long count = days.stream().filter(d -> YearMonth.from(d).equals(month)).count();
-        TextView title = text(month.getMonthValue() + "/" + month.getYear() + "  ·  " + count + s.t(" sessions", " buổi"), 16);
-        title.setGravity(android.view.Gravity.CENTER);
-        LinearLayout nav = new LinearLayout(this);
-        nav.addView(button("‹", () -> { month = month.minusMonths(1); render(); }), new LinearLayout.LayoutParams(0, -2, 1));
-        nav.addView(title, new LinearLayout.LayoutParams(0, -2, 4));
-        nav.addView(button("›", () -> { month = month.plusMonths(1); render(); }), new LinearLayout.LayoutParams(0, -2, 1));
-        box.addView(nav);
-
-        View[] header = new View[7];
-        String[] names = s.t("Mon,Tue,Wed,Thu,Fri,Sat,Sun", "T2,T3,T4,T5,T6,T7,CN").split(",");
-        for (int i = 0; i < 7; i++) {
-            TextView t = text(names[i], 12);
-            t.setGravity(android.view.Gravity.CENTER);
-            header[i] = t;
+        LinearLayout tiles = row();
+        long thisMonth = days.stream().filter(d -> YearMonth.from(d).equals(YearMonth.now())).count();
+        long thisYear = days.stream().filter(d -> d.getYear() == today.getYear()).count();
+        long[] values = {thisMonth, thisYear, days.size()};
+        String[] labels = {s.t("This month", "Tháng này"), s.t("This year", "Năm nay"), s.t("Total", "Tổng")};
+        for (int i = 0; i < 3; i++) {
+            LinearLayout tile = column();
+            tile.setBackground(round(CARD, 16));
+            tile.setPadding(dp(12), dp(10), dp(12), dp(10));
+            tile.addView(text(String.valueOf(values[i]), 24, color, true));
+            tile.addView(text(labels[i], 12, MUTED, false));
+            LinearLayout.LayoutParams p = weight();
+            if (i > 0) p.leftMargin = dp(8);
+            tiles.addView(tile, p);
         }
-        box.addView(row(header));
+        box.addView(tiles, top(12));
+
+        box.addView(pill(done ? s.t("✓ Done today", "✓ Đã tập hôm nay") : s.t("Tick today", "Tick hôm nay"),
+                done ? SOFT : color, done ? color : DARK, () -> {
+                    s.toggle(id, LocalDate.now());
+                    changed();
+                }), top(12));
+
+        LinearLayout calendar = card(box);
+        long count = days.stream().filter(d -> YearMonth.from(d).equals(month)).count();
+        calendar.addView(stepper(month.getMonthValue() + "/" + month.getYear() + " · " + count,
+                () -> { month = month.minusMonths(1); render(); },
+                () -> { month = month.plusMonths(1); render(); }));
+        String[] names = s.t("Mon,Tue,Wed,Thu,Fri,Sat,Sun", "T2,T3,T4,T5,T6,T7,CN").split(",");
+        LinearLayout week = row();
+        for (String name : names) {
+            TextView t = text(name, 11, MUTED, false);
+            t.setGravity(Gravity.CENTER);
+            week.addView(t, weight());
+        }
+        calendar.addView(week, top(10));
         int day = 2 - month.atDay(1).getDayOfWeek().getValue();
         while (day <= month.lengthOfMonth()) {
-            View[] cells = new View[7];
+            LinearLayout line = row();
             for (int i = 0; i < 7; i++, day++) {
-                if (day < 1 || day > month.lengthOfMonth()) {
-                    cells[i] = new View(this);
-                    continue;
+                FrameLayout cell = new FrameLayout(this);
+                if (day >= 1 && day <= month.lengthOfMonth()) {
+                    LocalDate d = month.atDay(day);
+                    boolean on = days.contains(d);
+                    TextView t = text(String.valueOf(day), 14, on ? DARK : d.isAfter(today) ? 0xFF4B5563 : TEXT, on);
+                    t.setGravity(Gravity.CENTER);
+                    GradientDrawable circle = round(on ? color : 0, 18);
+                    if (d.equals(today)) circle.setStroke(dp(2), TEXT);
+                    t.setBackground(circle);
+                    if (!d.isAfter(today)) t.setOnClickListener(v -> {
+                        s.toggle(id, d);
+                        changed();
+                    });
+                    cell.addView(t, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
                 }
-                LocalDate d = month.atDay(day);
-                Button b = button(String.valueOf(day), () -> {
-                    s.toggle(id, d);
-                    changed();
-                });
-                if (days.contains(d)) {
-                    b.setBackgroundTintList(ColorStateList.valueOf(color));
-                    b.setTextColor(0xFF101216);
-                }
-                b.setEnabled(!d.isAfter(today));
-                cells[i] = b;
+                line.addView(cell, new LinearLayout.LayoutParams(0, dp(42), 1));
             }
-            box.addView(row(cells));
+            calendar.addView(line);
         }
 
-        int goal = s.prefs.getInt("goal_" + id, 0);
-        box.addView(button(s.t("Weekly goal: ", "Mục tiêu tuần: ") + (goal == 0 ? s.t("off", "tắt") : goal), () -> {
-            String[] options = new String[8];
-            options[0] = s.t("Off", "Tắt");
-            for (int i = 1; i < 8; i++) options[i] = String.valueOf(i);
-            new AlertDialog.Builder(this).setItems(options, (dialog, which) -> {
-                s.prefs.edit().putInt("goal_" + id, which).apply();
-                changed();
-            }).show();
-        }));
-        box.addView(row(
-                button(s.t("Edit", "Sửa"), () -> editDialog(h)),
-                button(s.t("Delete", "Xoá"), () -> confirm(s.t("Delete this track and all its history?", "Xoá track này và toàn bộ lịch sử?"), () -> {
-                    s.deleteHabit(id);
-                    changed();
-                }))));
+        LinearLayout monthly = card(box);
+        int[] perMonth = new int[12];
+        for (LocalDate d : days) if (d.getYear() == chartYear) perMonth[d.getMonthValue() - 1]++;
+        monthly.addView(stepper(s.t("Months of ", "Theo tháng ") + chartYear,
+                () -> { chartYear--; render(); },
+                () -> { chartYear++; render(); }));
+        String[] monthNames = new String[12];
+        for (int i = 0; i < 12; i++) monthNames[i] = String.valueOf(i + 1);
+        monthly.addView(new BarChart(this, monthNames, perMonth, color), new LinearLayout.LayoutParams(-1, dp(160)));
 
-        Map<Integer, Integer> years = new TreeMap<>((a, b) -> b - a);
-        Map<YearMonth, Integer> months = new TreeMap<>((a, b) -> b.compareTo(a));
-        for (LocalDate d : days) {
-            years.merge(d.getYear(), 1, Integer::sum);
-            months.merge(YearMonth.from(d), 1, Integer::sum);
+        TreeMap<Integer, Integer> years = new TreeMap<>();
+        for (LocalDate d : days) years.merge(d.getYear(), 1, Integer::sum);
+        if (!years.isEmpty()) {
+            LinearLayout yearly = card(box);
+            yearly.addView(text(s.t("By year", "Theo năm"), 16, TEXT, true));
+            String[] yearNames = new String[years.size()];
+            int[] totals = new int[years.size()];
+            int i = 0;
+            for (Map.Entry<Integer, Integer> e : years.entrySet()) {
+                yearNames[i] = String.valueOf(e.getKey());
+                totals[i++] = e.getValue();
+            }
+            yearly.addView(new BarChart(this, yearNames, totals, color), new LinearLayout.LayoutParams(-1, dp(140)));
         }
-        StringBuilder stats = new StringBuilder(s.t("Total: ", "Tổng: ")).append(days.size()).append("\n\n").append(s.t("By year", "Theo năm"));
-        years.forEach((y, n) -> stats.append("\n").append(y).append(": ").append(n));
-        stats.append("\n\n").append(s.t("By month", "Theo tháng"));
-        months.forEach((m, n) -> stats.append("\n").append(m.getMonthValue()).append("/").append(m.getYear()).append(": ").append(n));
-        box.addView(text(stats.toString(), 16));
     }
 
     private void confirm(String message, Runnable action) {

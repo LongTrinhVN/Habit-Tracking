@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.os.Bundle;
 import android.widget.RemoteViews;
 import org.json.JSONObject;
 import java.time.DayOfWeek;
@@ -35,6 +36,11 @@ public class GymWidget extends AppWidgetProvider {
     }
 
     @Override
+    public void onAppWidgetOptionsChanged(Context c, AppWidgetManager m, int id, Bundle options) {
+        update(c, m, id);
+    }
+
+    @Override
     public void onDeleted(Context c, int[] ids) {
         Store s = new Store(c);
         for (int id : ids) s.prefs.edit().remove("widget_" + id).remove("alpha_" + id).apply();
@@ -53,58 +59,67 @@ public class GymWidget extends AppWidgetProvider {
         v.setInt(R.id.bg, "setImageAlpha", s.prefs.getInt("alpha_" + id, 55) * 255 / 100);
         PendingIntent open = PendingIntent.getActivity(c, id, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         v.setOnClickPendingIntent(R.id.grid, open);
-        v.setOnClickPendingIntent(R.id.name, open);
         if (h == null) {
-            v.setTextViewText(R.id.name, s.t("Track not found", "Không tìm thấy track"));
-            v.setTextViewText(R.id.count, "");
             v.setImageViewBitmap(R.id.grid, null);
+            v.setInt(R.id.tickBg, "setColorFilter", 0xFF84CC16);
             v.setTextViewText(R.id.tick, s.t("Open app", "Mở app"));
-            v.setOnClickPendingIntent(R.id.tick, open);
+            v.setOnClickPendingIntent(R.id.tickBox, open);
         } else {
             Set<LocalDate> days = s.days(habitId);
             LocalDate today = LocalDate.now();
             long month = days.stream().filter(d -> d.getYear() == today.getYear() && d.getMonth() == today.getMonth()).count();
-            String count = s.t("This month: " + month, "Tháng này: " + month + " buổi");
+            String label = (days.contains(today) ? s.t("✓ Done", "✓ Đã tập") : s.t("Tick today", "Tick hôm nay"))
+                    + s.t(" · " + month + " this month", " · tháng này " + month);
             int goal = s.prefs.getInt("goal_" + habitId, 0);
             if (goal > 0) {
                 LocalDate monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
                 long week = days.stream().filter(d -> !d.isBefore(monday) && !d.isAfter(today)).count();
-                count += s.t(" · Week ", " · Tuần ") + week + "/" + goal;
+                label += " · " + week + "/" + goal;
             }
             int color = Store.color(h.optString("color"));
-            v.setTextViewText(R.id.name, h.optString("name"));
-            v.setTextViewText(R.id.count, count);
-            v.setImageViewBitmap(R.id.grid, grid(s, days, color));
-            v.setInt(R.id.tick, "setBackgroundColor", color);
-            v.setTextViewText(R.id.tick, days.contains(today) ? s.t("✓ Done today", "✓ Đã tập hôm nay") : s.t("Tick today", "Tick hôm nay"));
+            Bundle o = m.getAppWidgetOptions(id);
+            int width = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
+            int height = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
+            float scale = Math.min(c.getResources().getDisplayMetrics().density, 2f);
+            v.setImageViewBitmap(R.id.grid, grid(s, days, color,
+                    Math.max(100, (width > 0 ? width : 250) - 16), Math.max(24, (height > 0 ? height : 120) - 52), scale));
+            v.setInt(R.id.tickBg, "setColorFilter", color);
+            v.setTextViewText(R.id.tick, label);
             Intent toggle = new Intent(c, GymWidget.class).setAction(TOGGLE).putExtra("habit", habitId);
-            v.setOnClickPendingIntent(R.id.tick, PendingIntent.getBroadcast(c, id, toggle, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+            v.setOnClickPendingIntent(R.id.tickBox, PendingIntent.getBroadcast(c, id, toggle, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         }
         m.updateAppWidget(id, v);
     }
 
-    /** Last 4 weeks, Monday first. */
-    private static Bitmap grid(Store s, Set<LocalDate> days, int color) {
-        String[] names = s.t("Mon,Tue,Wed,Thu,Fri,Sat,Sun", "T2,T3,T4,T5,T6,T7,CN").split(",");
-        Bitmap b = Bitmap.createBitmap(560, 260, Bitmap.Config.ARGB_8888);
+    /** Last 4 weeks, Monday first, drawn to the widget's current size (in dp). */
+    private static Bitmap grid(Store s, Set<LocalDate> days, int color, int w, int h, float scale) {
+        String[] names = s.t("M,T,W,T,F,S,S", "T2,T3,T4,T5,T6,T7,CN").split(",");
+        Bitmap b = Bitmap.createBitmap((int) (w * scale), (int) (h * scale), Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(b);
+        canvas.scale(scale, scale);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setTextAlign(Paint.Align.CENTER);
-        p.setTextSize(24);
+        p.setTextSize(10);
         LocalDate today = LocalDate.now();
         LocalDate start = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(3);
+        float head = h >= 60 ? 14 : 0;
+        float cw = w / 7f, ch = (h - head) / 4f;
         for (int col = 0; col < 7; col++) {
             p.setColor(0xFFFFFFFF);
-            canvas.drawText(names[col], col * 80 + 40, 24, p);
+            if (head > 0) canvas.drawText(names[col], col * cw + cw / 2, 10, p);
             for (int row = 0; row < 4; row++) {
                 LocalDate d = start.plusDays(row * 7 + col);
-                float x = col * 80 + 6, y = 38 + row * 56;
+                float x = col * cw + 2, y = head + row * ch + 1.5f;
+                float right = x + cw - 4, bottom = y + ch - 3;
+                p.setColor(days.contains(d) ? color : d.isAfter(today) ? 0x22FFFFFF : 0x55FFFFFF);
+                canvas.drawRoundRect(x, y, right, bottom, 5, 5, p);
                 if (d.equals(today)) {
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(1.5f);
                     p.setColor(0xFFFFFFFF);
-                    canvas.drawRoundRect(x - 4, y - 4, x + 72, y + 50, 16, 16, p);
+                    canvas.drawRoundRect(x, y, right, bottom, 5, 5, p);
+                    p.setStyle(Paint.Style.FILL);
                 }
-                p.setColor(days.contains(d) ? color : d.isAfter(today) ? 0x22FFFFFF : 0xFF555A64);
-                canvas.drawRoundRect(x, y, x + 68, y + 46, 12, 12, p);
             }
         }
         return b;
