@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.widget.RemoteViews;
 import org.json.JSONObject;
@@ -99,14 +100,15 @@ public class GymWidget extends AppWidgetProvider {
         canvas.scale(scale, scale);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setTextAlign(Paint.Align.CENTER);
-        p.setTextSize(10);
+        p.setTextSize(11);
+        p.setTypeface(Typeface.DEFAULT_BOLD);
         LocalDate today = LocalDate.now();
         LocalDate start = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(3);
-        float head = h >= 60 ? 14 : 0;
+        float head = h >= 60 ? 15 : 0;
         float cw = w / 7f, ch = (h - head) / 4f;
         for (int col = 0; col < 7; col++) {
             p.setColor(0xFFFFFFFF);
-            if (head > 0) canvas.drawText(names[col], col * cw + cw / 2, 10, p);
+            if (head > 0) canvas.drawText(names[col], col * cw + cw / 2, 11, p);
             for (int row = 0; row < 4; row++) {
                 LocalDate d = start.plusDays(row * 7 + col);
                 float x = col * cw + 2, y = head + row * ch + 1.5f;

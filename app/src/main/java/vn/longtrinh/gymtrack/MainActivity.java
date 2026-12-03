@@ -12,6 +12,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -332,7 +333,17 @@ public class MainActivity extends Activity {
         name.setHint(s.t("Name", "Tên"));
         name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         Spinner color = new Spinner(this);
-        color.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, Store.COLORS));
+        color.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, Store.COLORS) {
+            @Override
+            public View getView(int position, View convert, ViewGroup parent) {
+                return swatch(super.getView(position, convert, parent), getItem(position));
+            }
+
+            @Override
+            public View getDropDownView(int position, View convert, ViewGroup parent) {
+                return swatch(super.getDropDownView(position, convert, parent), getItem(position));
+            }
+        });
         if (h != null) {
             name.setText(h.optString("name"));
             for (int i = 0; i < Store.COLORS.length; i++) if (Store.COLORS[i].equals(h.optString("color"))) color.setSelection(i);
@@ -350,6 +361,15 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton(s.t("Cancel", "Huỷ"), null)
                 .show();
+    }
+
+    private View swatch(View view, String name) {
+        GradientDrawable dot = round(Store.color(name), 12);
+        dot.setSize(dp(24), dp(24));
+        TextView t = (TextView) view;
+        t.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null);
+        t.setCompoundDrawablePadding(dp(12));
+        return t;
     }
 
     private void pickImport() {
