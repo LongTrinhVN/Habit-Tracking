@@ -10,5 +10,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
       - run: gradle --no-daemon assembleDebug
+      - run: cp app/build/outputs/apk/debug/app-debug.apk GymTrack.apk
       - uses: actions/upload-artifact@v4
-        with: { name: GymTrack-apk, path: app/build/outputs/apk/debug/app-debug.apk }
+        with: { name: GymTrack, path: GymTrack.apk }
