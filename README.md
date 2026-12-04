@@ -4,6 +4,26 @@
 
 Personal Android habit tracker with a home screen widget. Native Java, no third-party libraries, offline.
 
+## Cài đặt (Android 8 trở lên)
+1. Bấm link tải ở trên, mở file `GymTrack.apk`.
+2. Nếu điện thoại hỏi, cho phép trình duyệt "cài ứng dụng không rõ nguồn gốc", rồi bấm Cài đặt.
+3. Thêm widget: giữ màn hình chính > Widget > Gym Track.
+
+## Tự cập nhật bằng Obtainium
+1. Tải [Obtainium](https://github.com/ImranR98/Obtainium/releases/latest): chọn `app-arm64-v8a-release.apk` (đa số điện thoại đời mới) và cài.
+2. Mở Obtainium > Add App (Thêm ứng dụng), dán `https://github.com/LongTrinhVN/Habit-Tracking` rồi bấm Add.
+3. Khi có bản mới, Obtainium báo hoặc hiện nút Update. Android có thể vẫn hỏi xác nhận cài.
+
+Cập nhật đè lên bản cũ, không gỡ app (gỡ app sẽ mất dữ liệu trên máy).
+
+## Đổi máy mới
+1. Máy cũ: ⋮ > Drive backup > Sync now.
+2. Máy mới: cài app, bấm `+` > Import và chọn file backup.
+3. Sau đó mới vào ⋮ > Drive backup > Choose file > Use an existing file, chọn đúng file đó, bật Auto sync.
+4. Đặt lại widget, giao diện, mục tiêu tuần (không nằm trong backup).
+
+**English:** download the APK above and install it. For auto-updates, add this repo URL in [Obtainium](https://github.com/ImranR98/Obtainium/releases/latest).
+
 ## Features
 - Several tracks, each with its own colour; each widget shows one chosen track
 - Widget: last 4 weeks, tick today, this month's count, resizable, adjustable background colour and opacity (widget setup, or app menu > Appearance)
