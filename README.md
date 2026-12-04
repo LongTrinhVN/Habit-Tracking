@@ -1,5 +1,7 @@
 # Gym Track
 
+## [⬇️ Tải GymTrack.apk / Download](https://github.com/LongTrinhVN/Habit-Tracking/releases/latest/download/GymTrack.apk)
+
 Personal Android habit tracker with a home screen widget. Native Java, no third-party libraries, offline.
 
 ## Features
