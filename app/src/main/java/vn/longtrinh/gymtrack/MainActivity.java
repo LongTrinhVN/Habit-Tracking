@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.SharedPreferences;
 import android.widget.SeekBar;
+import android.widget.Switch;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -38,7 +39,8 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 public class MainActivity extends Activity {
-    private static final int IMPORT = 1, EXPORT = 2;
+    private static final int IMPORT = 1, EXPORT = 2, BACKUP = 3;
+    private String exportId;
     private Store s;
     private String selected;
     private YearMonth month = YearMonth.now();
@@ -50,6 +52,7 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         if (state != null) {
             selected = state.getString("selected");
+            exportId = state.getString("exportId");
             month = YearMonth.parse(state.getString("month"));
             chartYear = state.getInt("year");
         }
@@ -59,6 +62,7 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putString("selected", selected);
+        out.putString("exportId", exportId);
         out.putString("month", month.toString());
         out.putInt("year", chartYear);
     }
@@ -166,8 +170,7 @@ public class MainActivity extends Activity {
 
         LinearLayout header = row();
         header.addView(text("Gym Track", 22, TEXT, true), weight());
-        JSONObject current = h;
-        header.addView(pill("⋮", CARD, TEXT, () -> menu(current)));
+        header.addView(pill("⋮", CARD, TEXT, this::menu));
         box.addView(header);
 
         LinearLayout chips = row();
@@ -177,12 +180,17 @@ public class MainActivity extends Activity {
             int color = Store.color(item.optString("color"));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
             p.rightMargin = dp(8);
-            chips.addView(pill(item.optString("name"), on ? color : CARD, on ? DARK : color, () -> {
+            TextView chip = pill(item.optString("name"), on ? color : CARD, on ? DARK : color, () -> {
                 selected = id;
                 render();
-            }), p);
+            });
+            chip.setOnLongClickListener(v -> {
+                trackMenu(item);
+                return true;
+            });
+            chips.addView(chip, p);
         }
-        chips.addView(pill("+", CARD, TEXT, () -> editDialog(null)));
+        chips.addView(pill("+", CARD, TEXT, this::addMenu));
         HorizontalScrollView side = new HorizontalScrollView(this);
         side.setHorizontalScrollBarEnabled(false);
         side.addView(chips);
@@ -197,43 +205,93 @@ public class MainActivity extends Activity {
         scroll.post(() -> scroll.scrollTo(0, scrollY));
     }
 
-    private void menu(JSONObject h) {
+    private void show(String title, String[] names, Runnable... actions) {
+        new AlertDialog.Builder(this).setTitle(title).setItems(names, (d, which) -> actions[which].run()).show();
+    }
+
+    private void menu() {
         boolean vi = "vi".equals(s.prefs.getString("lang", "en"));
-        List<String> names = new ArrayList<>();
-        List<Runnable> actions = new ArrayList<>();
-        names.add("Import");
-        actions.add(this::pickImport);
-        names.add("Export");
-        actions.add(this::pickExport);
-        names.add(vi ? "English" : "Tiếng Việt");
-        actions.add(() -> {
-            s.prefs.edit().putString("lang", vi ? "en" : "vi").apply();
-            changed();
-        });
-        names.add(s.t("Appearance", "Giao diện"));
-        actions.add(this::appearance);
-        if (h != null) {
-            String id = h.optString("id");
-            int goal = s.prefs.getInt("goal_" + id, 0);
-            names.add(s.t("Weekly goal: ", "Mục tiêu tuần: ") + (goal == 0 ? s.t("off", "tắt") : goal));
-            actions.add(() -> {
-                String[] options = new String[8];
-                options[0] = s.t("Off", "Tắt");
-                for (int i = 1; i < 8; i++) options[i] = String.valueOf(i);
-                new AlertDialog.Builder(this).setItems(options, (dialog, which) -> {
-                    s.prefs.edit().putInt("goal_" + id, which).apply();
+        show(null, new String[]{vi ? "English" : "Tiếng Việt", s.t("Appearance", "Giao diện"), s.t("Drive backup", "Sao lưu Drive")},
+                () -> {
+                    s.prefs.edit().putString("lang", vi ? "en" : "vi").apply();
                     changed();
-                }).show();
-            });
-            names.add(s.t("Edit track", "Sửa track"));
-            actions.add(() -> editDialog(h));
-            names.add(s.t("Delete track", "Xoá track"));
-            actions.add(() -> confirm(s.t("Delete this track and all its history?", "Xoá track này và toàn bộ lịch sử?"), () -> {
-                s.deleteHabit(id);
-                changed();
-            }));
+                },
+                this::appearance,
+                this::backupDialog);
+    }
+
+    private void addMenu() {
+        show(null, new String[]{s.t("Create new track", "Tạo track mới"), s.t("Import from file", "Import từ file")},
+                () -> editDialog(null),
+                this::pickImport);
+    }
+
+    private void trackMenu(JSONObject h) {
+        String id = h.optString("id");
+        int goal = s.prefs.getInt("goal_" + id, 0);
+        show(h.optString("name"), new String[]{
+                        s.t("Edit", "Sửa"),
+                        s.t("Delete", "Xoá"),
+                        "Export",
+                        s.t("Weekly goal: ", "Mục tiêu tuần: ") + (goal == 0 ? s.t("off", "tắt") : goal)},
+                () -> editDialog(h),
+                () -> confirm(s.t("Delete this track and all its history?", "Xoá track này và toàn bộ lịch sử?"), () -> {
+                    s.deleteHabit(id);
+                    changed();
+                }),
+                () -> pickExport(h),
+                () -> {
+                    String[] options = new String[8];
+                    options[0] = s.t("Off", "Tắt");
+                    for (int i = 1; i < 8; i++) options[i] = String.valueOf(i);
+                    new AlertDialog.Builder(this).setItems(options, (dialog, which) -> {
+                        s.prefs.edit().putInt("goal_" + id, which).apply();
+                        changed();
+                    }).show();
+                });
+    }
+
+    private void backupDialog() {
+        LinearLayout box = column();
+        box.setPadding(dp(24), dp(12), dp(24), 0);
+        String time = s.prefs.getString("backup_time", null);
+        String error = s.prefs.getString("backup_error", null);
+        boolean chosen = s.prefs.contains("backup_uri");
+        TextView status = new TextView(this);
+        status.setText((chosen ? s.t("Backup file chosen.", "Đã chọn file backup.") : s.t("No backup file yet.", "Chưa chọn file backup."))
+                + "\n" + s.t("Last sync: ", "Lần sync cuối: ") + (time == null ? "-" : time)
+                + (error == null ? "" : "\n" + s.t("Last error: ", "Lỗi gần nhất: ") + error));
+        box.addView(status);
+        Switch auto = new Switch(this);
+        auto.setText(s.t("Auto sync after changes", "Tự sync khi có thay đổi"));
+        auto.setChecked(s.prefs.getBoolean("auto_sync", false));
+        auto.setOnCheckedChangeListener((view, on) -> {
+            s.prefs.edit().putBoolean("auto_sync", on).apply();
+            DriveSync.auto(getApplicationContext());
+        });
+        box.addView(auto, top(12));
+        new AlertDialog.Builder(this)
+                .setTitle(s.t("Drive backup", "Sao lưu Drive"))
+                .setView(box)
+                .setPositiveButton(s.t("Sync now", "Sync ngay"), (d, w) -> syncNow())
+                .setNeutralButton(s.t("Choose location", "Chọn nơi lưu"), (d, w) ->
+                        startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                                .setType("application/json").putExtra(Intent.EXTRA_TITLE, "gymtrack_backup.json"), BACKUP))
+                .setNegativeButton(s.t("Close", "Đóng"), null)
+                .show();
+    }
+
+    private void syncNow() {
+        if (!s.prefs.contains("backup_uri")) {
+            Toast.makeText(this, s.t("Choose a location first", "Hãy chọn nơi lưu trước"), Toast.LENGTH_LONG).show();
+            return;
         }
-        new AlertDialog.Builder(this).setItems(names.toArray(new String[0]), (d, which) -> actions.get(which).run()).show();
+        Context app = getApplicationContext();
+        DriveSync.QUEUE.execute(() -> {
+            boolean ok = DriveSync.write(app);
+            runOnUiThread(() -> Toast.makeText(app, ok ? s.t("Synced", "Đã sync")
+                    : s.t("Not synced (no data or file error)", "Chưa sync (không có dữ liệu hoặc lỗi file)"), Toast.LENGTH_LONG).show());
+        });
     }
 
     private static int lighten(int color, float amount) {
@@ -462,9 +520,11 @@ public class MainActivity extends Activity {
         startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), IMPORT);
     }
 
-    private void pickExport() {
+    private void pickExport(JSONObject h) {
+        exportId = h.optString("id");
+        String name = h.optString("name").replaceAll("[^\\p{L}\\p{N}]+", "_");
         startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/json").putExtra(Intent.EXTRA_TITLE, "gymtrack_export_" + LocalDate.now() + ".json"), EXPORT);
+                .setType("application/json").putExtra(Intent.EXTRA_TITLE, "gymtrack_" + name + "_" + LocalDate.now() + ".json"), EXPORT);
     }
 
     @Override
@@ -473,9 +533,14 @@ public class MainActivity extends Activity {
         Uri uri = data.getData();
         s = new Store(this);
         try {
-            if (request == EXPORT) {
+            if (request == BACKUP) {
+                getContentResolver().takePersistableUriPermission(uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                s.prefs.edit().putString("backup_uri", uri.toString()).remove("backup_time").remove("backup_error").apply();
+                syncNow();
+            } else if (request == EXPORT) {
                 try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
-                    out.write(s.export().getBytes(StandardCharsets.UTF_8));
+                    out.write(s.export(exportId).getBytes(StandardCharsets.UTF_8));
                 }
                 Toast.makeText(this, s.t("Exported", "Đã export"), Toast.LENGTH_SHORT).show();
             } else if (request == IMPORT) {
@@ -485,7 +550,7 @@ public class MainActivity extends Activity {
                     for (int n; (n = in.read(buffer)) > 0; ) bytes.write(buffer, 0, n);
                 }
                 String json = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
-                confirm(s.t("Replace all current data with this file?", "Thay toàn bộ dữ liệu hiện tại bằng file này?"), () -> {
+                confirm(s.t("Add the tracks in this file? A track that already exists is replaced.", "Thêm các track trong file? Track đã có sẽ bị thay thế."), () -> {
                     try {
                         s.importJson(json);
                         selected = null;

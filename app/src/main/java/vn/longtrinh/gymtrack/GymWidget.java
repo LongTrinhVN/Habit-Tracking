@@ -26,6 +26,9 @@ public class GymWidget extends AppWidgetProvider {
         if (TOGGLE.equals(i.getAction())) {
             new Store(c).toggle(i.getStringExtra("habit"), LocalDate.now());
             updateAll(c);
+            // Keep the process alive until a queued auto sync has finished.
+            PendingResult pending = goAsync();
+            DriveSync.QUEUE.execute(pending::finish);
         } else {
             super.onReceive(c, i);
         }

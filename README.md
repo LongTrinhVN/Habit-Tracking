@@ -6,7 +6,9 @@ Personal Android habit tracker with a home screen widget. Native Java, no third-
 - Several tracks, each with its own colour; each widget shows one chosen track
 - Widget: last 4 weeks, tick today, this month's count, resizable, adjustable background colour and opacity (widget setup, or app menu > Appearance)
 - Calendar back-fill, month and year bar charts, optional weekly goal (off by default)
-- Manual Import/Export in the HabitKit JSON layout
+- `+` creates or imports a track; long-press a track to edit, delete, export or set a weekly goal
+- Backup to a chosen file (e.g. Google Drive), manual or automatic, one way; restore with `+` > Import
+- Import/Export in the HabitKit JSON layout
 - English (default) and Vietnamese
 
 ## Build
@@ -21,9 +23,11 @@ GitHub Actions (`.github/workflows/build.yml`) runs on every push. Builds from `
 | `GymWidget.java` | Home screen widget |
 | `ConfigActivity.java` | Widget setup |
 
-## Updating
-1. Raise `versionCode` and `versionName` in `app/build.gradle`.
-2. Each CI build is signed with a new debug key, so: Export in the app, uninstall, install, Import.
+## Updating and signing
+- Repository secrets `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD` hold the fixed signing key (PKCS12, alias `gymtrack`). Never commit the key.
+- A push to `main` publishes a release (only when the secrets exist). Obtainium watches the releases and updates the phone.
+- `versionCode` follows the CI run number. Change the `1.4` prefix in `app/build.gradle` and the workflow for a new version line.
+- Moving from a build signed with another key needs one last uninstall: back up first.
 
 ## Known limits
 - Weekly goal, language and widget settings are not part of the export.

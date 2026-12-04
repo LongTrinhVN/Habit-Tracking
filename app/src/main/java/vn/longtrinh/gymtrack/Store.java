@@ -17,7 +17,9 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 
@@ -31,7 +33,10 @@ final class Store {
     final SharedPreferences prefs;
     private JSONObject root;
 
+    private final Context context;
+
     Store(Context c) {
+        context = c.getApplicationContext();
         file = new AtomicFile(new File(c.getFilesDir(), "data.json"));
         prefs = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
         if (!file.getBaseFile().exists()) {
@@ -85,6 +90,7 @@ final class Store {
             out = file.startWrite();
             out.write(root.toString().getBytes(StandardCharsets.UTF_8));
             file.finishWrite(out);
+            DriveSync.auto(context);
         } catch (IOException e) {
             if (out != null) file.failWrite(out);
             throw new IllegalStateException("Cannot save data", e);
@@ -203,13 +209,35 @@ final class Store {
         return root.toString();
     }
 
-    /** Replaces all data. Throws before touching anything if the file is not a HabitKit export. */
+    /** One track in the same layout, with the shared categories. */
+    String export(String habitId) {
+        try {
+            JSONObject one = new JSONObject(root.toString());
+            for (String t : TABLES) {
+                if (t.equals("categories")) continue;
+                JSONArray a = one.getJSONArray(t);
+                String key = t.equals("habits") ? "id" : "habitId";
+                for (int i = a.length() - 1; i >= 0; i--) {
+                    if (!habitId.equals(a.getJSONObject(i).optString(key))) a.remove(i);
+                }
+            }
+            return one.toString();
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Adds the file's tracks. A track with the same id is replaced, other tracks are kept.
+     * Throws before touching anything if the file is not a HabitKit export.
+     */
     void importJson(String text) throws JSONException {
         JSONObject next = new JSONObject(text);
         JSONArray habits = next.getJSONArray("habits");
         JSONArray completions = next.getJSONArray("completions");
+        Set<String> ids = new HashSet<>();
         for (int i = 0; i < habits.length(); i++) {
-            habits.getJSONObject(i).getString("id");
+            ids.add(habits.getJSONObject(i).getString("id"));
             habits.getJSONObject(i).getString("name");
         }
         for (int i = 0; i < completions.length(); i++) {
@@ -217,7 +245,27 @@ final class Store {
             completions.getJSONObject(i).getString("date");
         }
         ensureTables(next);
-        root = next;
+        JSONObject merged = new JSONObject(root.toString());
+        for (String t : TABLES) {
+            JSONArray old = merged.getJSONArray(t);
+            JSONArray add = next.getJSONArray(t);
+            if (t.equals("categories")) {
+                Set<String> have = new HashSet<>();
+                for (int i = 0; i < old.length(); i++) have.add(old.getJSONObject(i).optString("id"));
+                for (int i = 0; i < add.length(); i++) {
+                    if (!have.contains(add.getJSONObject(i).optString("id"))) old.put(add.getJSONObject(i));
+                }
+                continue;
+            }
+            String key = t.equals("habits") ? "id" : "habitId";
+            for (int i = old.length() - 1; i >= 0; i--) {
+                if (ids.contains(old.getJSONObject(i).optString(key))) old.remove(i);
+            }
+            for (int i = 0; i < add.length(); i++) {
+                if (ids.contains(add.getJSONObject(i).optString(key))) old.put(add.getJSONObject(i));
+            }
+        }
+        root = merged;
         save();
     }
 }
