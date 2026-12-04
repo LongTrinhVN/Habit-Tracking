@@ -276,11 +276,21 @@ public class MainActivity extends Activity {
                 .setTitle(s.t("Drive backup", "Sao lưu Drive"))
                 .setView(box)
                 .setPositiveButton(s.t("Sync now", "Sync ngay"), (d, w) -> syncNow())
-                .setNeutralButton(s.t("Choose location", "Chọn nơi lưu"), (d, w) ->
-                        startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                                .setType("application/json").putExtra(Intent.EXTRA_TITLE, "gymtrack_backup.json"), BACKUP))
+                .setNeutralButton(s.t("Choose file", "Chọn file"), (d, w) -> chooseBackup())
                 .setNegativeButton(s.t("Close", "Đóng"), null)
                 .show();
+    }
+
+    private void chooseBackup() {
+        show(null, new String[]{
+                        s.t("Use an existing file (overwrite it)", "Dùng file đã có (ghi đè)"),
+                        s.t("Create a new file (first time)", "Tạo file mới (lần đầu)")},
+                () -> confirm(s.t("The chosen file will be overwritten with the data on this phone. To restore from it instead, use + > Import first.",
+                                "File được chọn sẽ bị ghi đè bằng dữ liệu trên máy này. Nếu muốn khôi phục từ file đó, hãy dùng + > Import trước."),
+                        () -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), BACKUP)),
+                () -> startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/json").putExtra(Intent.EXTRA_TITLE, "gymtrack_backup.json"), BACKUP));
     }
 
     private void syncNow() {
