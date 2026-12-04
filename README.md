@@ -1,28 +1,26 @@
 # Gym Track
 
-## [⬇️ Tải GymTrack.apk / Download](https://github.com/LongTrinhVN/Habit-Tracking/releases/latest/download/GymTrack.apk)
+## [⬇️ Download GymTrack.apk](https://github.com/LongTrinhVN/Habit-Tracking/releases/latest/download/GymTrack.apk)
 
 Personal Android habit tracker with a home screen widget. Native Java, no third-party libraries, offline.
 
-## Cài đặt (Android 8 trở lên)
-1. Bấm link tải ở trên, mở file `GymTrack.apk`.
-2. Nếu điện thoại hỏi, cho phép trình duyệt "cài ứng dụng không rõ nguồn gốc", rồi bấm Cài đặt.
-3. Thêm widget: giữ màn hình chính > Widget > Gym Track.
+## Install (Android 8 or later)
+1. Tap the download link above and open `GymTrack.apk`.
+2. If asked, allow your browser to install unknown apps, then tap Install.
+3. Add the widget: long-press the home screen > Widgets > Gym Track.
 
-## Tự cập nhật bằng Obtainium
-1. Tải [Obtainium](https://github.com/ImranR98/Obtainium/releases/latest): chọn `app-arm64-v8a-release.apk` (đa số điện thoại đời mới) và cài.
-2. Mở Obtainium > Add App (Thêm ứng dụng), dán `https://github.com/LongTrinhVN/Habit-Tracking` rồi bấm Add.
-3. Khi có bản mới, Obtainium báo hoặc hiện nút Update. Android có thể vẫn hỏi xác nhận cài.
+## Auto-update with Obtainium
+1. Download [Obtainium](https://github.com/ImranR98/Obtainium/releases/latest): pick `app-arm64-v8a-release.apk` (most recent phones) and install it.
+2. In Obtainium, open Add App, paste `https://github.com/LongTrinhVN/Habit-Tracking` and tap Add.
+3. When a new version is out, Obtainium notifies you or shows Update. Android may still ask you to confirm.
 
-Cập nhật đè lên bản cũ, không gỡ app (gỡ app sẽ mất dữ liệu trên máy).
+Update over the existing app. Do not uninstall it: that deletes the data on the phone.
 
-## Đổi máy mới
-1. Máy cũ: ⋮ > Drive backup > Sync now.
-2. Máy mới: cài app, bấm `+` > Import và chọn file backup.
-3. Sau đó mới vào ⋮ > Drive backup > Choose file > Use an existing file, chọn đúng file đó, bật Auto sync.
-4. Đặt lại widget, giao diện, mục tiêu tuần (không nằm trong backup).
-
-**English:** download the APK above and install it. For auto-updates, add this repo URL in [Obtainium](https://github.com/ImranR98/Obtainium/releases/latest).
+## Moving to a new phone
+1. Old phone: ⋮ > Drive backup > Sync now.
+2. New phone: install the app, tap `+` > Import and pick the backup file.
+3. Only then open ⋮ > Drive backup > Choose file > Use an existing file, pick the same file and turn on Auto sync.
+4. Set up the widget, appearance and weekly goal again (they are not in the backup).
 
 ## Features
 - Several tracks, each with its own colour; each widget shows one chosen track
