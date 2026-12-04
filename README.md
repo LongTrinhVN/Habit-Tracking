@@ -5,7 +5,7 @@ Personal Android habit tracker with a home screen widget. Native Java, no third-
 ## Features
 - Several tracks, each with its own colour; each widget shows one chosen track
 - Widget: last 4 weeks, tick today, this month's count, resizable, adjustable background colour and opacity (widget setup, or app menu > Appearance)
-- Calendar back-fill, month and year bar charts, optional weekly goal (off by default)
+- Swipe the calendar (month) and month chart (year); calendar back-fill, month and year bar charts, optional weekly goal (off by default)
 - `+` creates or imports a track; long-press a track to edit, delete, export or set a weekly goal
 - Backup to a chosen file (e.g. Google Drive), manual or automatic, one way; restore with `+` > Import
 - Import/Export in the HabitKit JSON layout

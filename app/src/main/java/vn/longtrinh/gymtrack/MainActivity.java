@@ -135,8 +135,9 @@ public class MainActivity extends Activity {
         return new LinearLayout.LayoutParams(0, -2, 1);
     }
 
-    private LinearLayout card(LinearLayout parent) {
-        LinearLayout c = column();
+    private SwipeLayout card(LinearLayout parent) {
+        SwipeLayout c = new SwipeLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
         c.setBackground(round(CARD, 20));
         c.setPadding(dp(12), dp(12), dp(12), dp(12));
         parent.addView(c, top(12));
@@ -394,7 +395,8 @@ public class MainActivity extends Activity {
                     changed();
                 }), top(12));
 
-        LinearLayout calendar = card(box);
+        SwipeLayout calendar = card(box);
+        calendar.onSwipe = step -> { month = month.plusMonths(step); render(); };
         long count = days.stream().filter(d -> YearMonth.from(d).equals(month)).count();
         calendar.addView(stepper(month.getMonthValue() + "/" + month.getYear() + " · " + count,
                 () -> { month = month.minusMonths(1); render(); },
@@ -431,7 +433,8 @@ public class MainActivity extends Activity {
             calendar.addView(line);
         }
 
-        LinearLayout monthly = card(box);
+        SwipeLayout monthly = card(box);
+        monthly.onSwipe = step -> { chartYear += step; render(); };
         int[] perMonth = new int[12];
         for (LocalDate d : days) if (d.getYear() == chartYear) perMonth[d.getMonthValue() - 1]++;
         monthly.addView(stepper(s.t("Months of ", "Theo tháng ") + chartYear,
