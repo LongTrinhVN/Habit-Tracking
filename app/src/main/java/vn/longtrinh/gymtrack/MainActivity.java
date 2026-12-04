@@ -396,11 +396,41 @@ public class MainActivity extends Activity {
                 }), top(12));
 
         SwipeLayout calendar = card(box);
-        calendar.onSwipe = step -> { month = month.plusMonths(step); render(); };
+        calendar.onSwipe = step -> {
+            month = month.plusMonths(step);
+            fillCalendar(calendar, id, color, days);
+        };
+        fillCalendar(calendar, id, color, days);
+
+        SwipeLayout monthly = card(box);
+        monthly.onSwipe = step -> {
+            chartYear += step;
+            fillMonthly(monthly, color, days);
+        };
+        fillMonthly(monthly, color, days);
+
+        TreeMap<Integer, Integer> years = new TreeMap<>();
+        for (LocalDate d : days) years.merge(d.getYear(), 1, Integer::sum);
+        if (!years.isEmpty()) {
+            LinearLayout yearly = card(box);
+            yearly.addView(text(s.t("By year", "Theo năm"), 16, TEXT, true));
+            String[] yearNames = new String[years.size()];
+            int[] totals = new int[years.size()];
+            int i = 0;
+            for (Map.Entry<Integer, Integer> e : years.entrySet()) {
+                yearNames[i] = String.valueOf(e.getKey());
+                totals[i++] = e.getValue();
+            }
+            yearly.addView(new BarChart(this, yearNames, totals, color), new LinearLayout.LayoutParams(-1, dp(140)));
+        }
+    }
+
+    private void fillCalendar(SwipeLayout calendar, String id, int color, TreeSet<LocalDate> days) {
+        calendar.removeAllViews();
+        LocalDate today = LocalDate.now();
         long count = days.stream().filter(d -> YearMonth.from(d).equals(month)).count();
         calendar.addView(stepper(month.getMonthValue() + "/" + month.getYear() + " · " + count,
-                () -> { month = month.minusMonths(1); render(); },
-                () -> { month = month.plusMonths(1); render(); }));
+                () -> calendar.slide(-1), () -> calendar.slide(1)));
         String[] names = s.t("Mon,Tue,Wed,Thu,Fri,Sat,Sun", "T2,T3,T4,T5,T6,T7,CN").split(",");
         LinearLayout week = row();
         for (String name : names) {
@@ -410,7 +440,8 @@ public class MainActivity extends Activity {
         }
         calendar.addView(week, top(10));
         int day = 2 - month.atDay(1).getDayOfWeek().getValue();
-        while (day <= month.lengthOfMonth()) {
+        // Always six rows, so the card keeps its height while swiping.
+        for (int r = 0; r < 6; r++) {
             LinearLayout line = row();
             for (int i = 0; i < 7; i++, day++) {
                 FrameLayout cell = new FrameLayout(this);
@@ -432,32 +463,17 @@ public class MainActivity extends Activity {
             }
             calendar.addView(line);
         }
+    }
 
-        SwipeLayout monthly = card(box);
-        monthly.onSwipe = step -> { chartYear += step; render(); };
+    private void fillMonthly(SwipeLayout monthly, int color, TreeSet<LocalDate> days) {
+        monthly.removeAllViews();
         int[] perMonth = new int[12];
         for (LocalDate d : days) if (d.getYear() == chartYear) perMonth[d.getMonthValue() - 1]++;
         monthly.addView(stepper(s.t("Months of ", "Theo tháng ") + chartYear,
-                () -> { chartYear--; render(); },
-                () -> { chartYear++; render(); }));
+                () -> monthly.slide(-1), () -> monthly.slide(1)));
         String[] monthNames = new String[12];
         for (int i = 0; i < 12; i++) monthNames[i] = String.valueOf(i + 1);
         monthly.addView(new BarChart(this, monthNames, perMonth, color), new LinearLayout.LayoutParams(-1, dp(160)));
-
-        TreeMap<Integer, Integer> years = new TreeMap<>();
-        for (LocalDate d : days) years.merge(d.getYear(), 1, Integer::sum);
-        if (!years.isEmpty()) {
-            LinearLayout yearly = card(box);
-            yearly.addView(text(s.t("By year", "Theo năm"), 16, TEXT, true));
-            String[] yearNames = new String[years.size()];
-            int[] totals = new int[years.size()];
-            int i = 0;
-            for (Map.Entry<Integer, Integer> e : years.entrySet()) {
-                yearNames[i] = String.valueOf(e.getKey());
-                totals[i++] = e.getValue();
-            }
-            yearly.addView(new BarChart(this, yearNames, totals, color), new LinearLayout.LayoutParams(-1, dp(140)));
-        }
     }
 
     private void confirm(String message, Runnable action) {
