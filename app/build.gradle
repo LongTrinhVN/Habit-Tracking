@@ -1,6 +1,8 @@
 plugins { id 'com.android.application' }
 def keyFile = System.getenv('KEYSTORE_FILE')
 def build = (System.getenv('GITHUB_RUN_NUMBER') ?: '0') as int
+// Release name, kept in the VERSION file at the repository root.
+def appVersion = file('../VERSION').text.trim()
 
 android {
     namespace 'vn.longtrinh.gymtrack'
@@ -10,7 +12,7 @@ android {
         minSdk 26
         targetSdk 34
         versionCode 100 + build
-        versionName "1.4.${build}"
+        versionName appVersion
     }
     // The fixed key lives in GitHub Secrets; without it the per-build debug key is used.
     if (keyFile) {

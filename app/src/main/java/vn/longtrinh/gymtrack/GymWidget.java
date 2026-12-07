@@ -1,5 +1,6 @@
 package vn.longtrinh.gymtrack;
 
+import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
@@ -15,16 +16,25 @@ import android.widget.RemoteViews;
 import org.json.JSONObject;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
 import java.util.Set;
 
 public class GymWidget extends AppWidgetProvider {
     private static final String TOGGLE = "vn.longtrinh.gymtrack.TOGGLE";
+    private static final String MIDNIGHT = "vn.longtrinh.gymtrack.MIDNIGHT";
+    private static final int GREY = 0xFF4B5563, GREY_TEXT = 0xFFE5E7EB, DARK = 0xFF101216;
 
     @Override
     public void onReceive(Context c, Intent i) {
-        if (TOGGLE.equals(i.getAction())) {
-            new Store(c).toggle(i.getStringExtra("habit"), LocalDate.now());
+        String action = i.getAction();
+        if (MIDNIGHT.equals(action) || Intent.ACTION_DATE_CHANGED.equals(action)
+                || Intent.ACTION_TIME_CHANGED.equals(action) || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
+            // A new day: redraw the grid, the month count and the tick button.
+            updateAll(c);
+            schedule(c);
+        } else if (TOGGLE.equals(action)) {
+            if (new Store(c).toggle(i.getStringExtra("habit"), LocalDate.now())) Haptics.tick(c, true);
             updateAll(c);
             // Keep the process alive until a queued auto sync has finished.
             PendingResult pending = goAsync();
@@ -37,6 +47,28 @@ public class GymWidget extends AppWidgetProvider {
     @Override
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
         for (int id : ids) update(c, m, id);
+        schedule(c);
+    }
+
+    @Override
+    public void onEnabled(Context c) {
+        schedule(c);
+    }
+
+    @Override
+    public void onDisabled(Context c) {
+        c.getSystemService(AlarmManager.class).cancel(midnightIntent(c));
+    }
+
+    private static PendingIntent midnightIntent(Context c) {
+        return PendingIntent.getBroadcast(c, 0, new Intent(c, GymWidget.class).setAction(MIDNIGHT),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** Wakes the widget just after the next midnight. Not exact and not waking the phone, which is enough. */
+    private static void schedule(Context c) {
+        long at = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() + 30_000;
+        c.getSystemService(AlarmManager.class).setAndAllowWhileIdle(AlarmManager.RTC, at, midnightIntent(c));
     }
 
     @Override
@@ -67,6 +99,7 @@ public class GymWidget extends AppWidgetProvider {
         if (h == null) {
             v.setImageViewBitmap(R.id.grid, null);
             v.setInt(R.id.tickBg, "setColorFilter", 0xFF84CC16);
+            v.setTextColor(R.id.tick, DARK);
             v.setTextViewText(R.id.tick, s.t("Open app", "Mở app"));
             v.setOnClickPendingIntent(R.id.tickBox, open);
         } else {
@@ -88,7 +121,10 @@ public class GymWidget extends AppWidgetProvider {
             float scale = Math.min(c.getResources().getDisplayMetrics().density, 2f);
             v.setImageViewBitmap(R.id.grid, grid(s, days, color,
                     Math.max(100, (width > 0 ? width : 250) - 16), Math.max(24, (height > 0 ? height : 120) - 52), scale));
-            v.setInt(R.id.tickBg, "setColorFilter", color);
+            // Once today is ticked the button goes grey; tapping it again still unticks.
+            boolean done = days.contains(today);
+            v.setInt(R.id.tickBg, "setColorFilter", done ? GREY : color);
+            v.setTextColor(R.id.tick, done ? GREY_TEXT : DARK);
             v.setTextViewText(R.id.tick, label);
             Intent toggle = new Intent(c, GymWidget.class).setAction(TOGGLE).putExtra("habit", habitId);
             v.setOnClickPendingIntent(R.id.tickBox, PendingIntent.getBroadcast(c, id, toggle, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));

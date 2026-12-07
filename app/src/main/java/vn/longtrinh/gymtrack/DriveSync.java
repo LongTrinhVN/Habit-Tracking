@@ -27,7 +27,7 @@ final class DriveSync {
         // Never replace a good backup with an empty one.
         if (s.habits().isEmpty()) return false;
         try (OutputStream out = c.getContentResolver().openOutputStream(Uri.parse(uri), "wt")) {
-            out.write(s.export().getBytes(StandardCharsets.UTF_8));
+            out.write(s.exportCompact(null).getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
             s.prefs.edit().putString("backup_error", String.valueOf(e.getMessage())).apply();
             return false;

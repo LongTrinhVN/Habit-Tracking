@@ -33,8 +33,11 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -42,6 +45,8 @@ import java.util.TreeSet;
 public class MainActivity extends Activity {
     private static final int IMPORT = 1, EXPORT = 2, BACKUP = 3;
     private String exportId;
+    private boolean exportHabitKit;
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private Store s;
     private String selected;
     private YearMonth month = YearMonth.now();
@@ -54,6 +59,7 @@ public class MainActivity extends Activity {
         if (state != null) {
             selected = state.getString("selected");
             exportId = state.getString("exportId");
+            exportHabitKit = state.getBoolean("exportHabitKit");
             month = YearMonth.parse(state.getString("month"));
             chartYear = state.getInt("year");
         }
@@ -64,6 +70,7 @@ public class MainActivity extends Activity {
         super.onSaveInstanceState(out);
         out.putString("selected", selected);
         out.putString("exportId", exportId);
+        out.putBoolean("exportHabitKit", exportHabitKit);
         out.putString("month", month.toString());
         out.putInt("year", chartYear);
     }
@@ -213,12 +220,21 @@ public class MainActivity extends Activity {
 
     private void menu() {
         boolean vi = "vi".equals(s.prefs.getString("lang", "en"));
-        show(null, new String[]{vi ? "English" : "Tiếng Việt", s.t("Appearance", "Giao diện"), s.t("Drive backup", "Sao lưu Drive")},
+        boolean lunar = s.prefs.getBoolean("lunar", false);
+        show(null, new String[]{vi ? "English" : "Tiếng Việt", s.t("Appearance", "Giao diện"),
+                        s.t("Lunar calendar: ", "Lịch âm: ") + (lunar ? s.t("on", "bật") : s.t("off", "tắt")),
+                        s.t("Drive backup", "Sao lưu Drive")},
                 () -> {
                     s.prefs.edit().putString("lang", vi ? "en" : "vi").apply();
+                    s.settingsChanged();
                     changed();
                 },
                 this::appearance,
+                () -> {
+                    s.prefs.edit().putBoolean("lunar", !lunar).apply();
+                    s.settingsChanged();
+                    render();
+                },
                 this::backupDialog);
     }
 
@@ -241,13 +257,16 @@ public class MainActivity extends Activity {
                     s.deleteHabit(id);
                     changed();
                 }),
-                () -> pickExport(h),
+                () -> show(s.t("Export format", "Định dạng export"), new String[]{
+                                s.t("Compact (smallest, with settings)", "Gọn (nhẹ nhất, kèm cài đặt)"), "HabitKit"},
+                        () -> pickExport(h, false),
+                        () -> pickExport(h, true)),
                 () -> {
                     String[] options = new String[8];
                     options[0] = s.t("Off", "Tắt");
                     for (int i = 1; i < 8; i++) options[i] = String.valueOf(i);
                     new AlertDialog.Builder(this).setItems(options, (dialog, which) -> {
-                        s.prefs.edit().putInt("goal_" + id, which).apply();
+                        s.setGoal(id, which);
                         changed();
                     }).show();
                 });
@@ -361,18 +380,40 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setView(box)
                 .setPositiveButton("OK", (d, which) -> {
-                    SharedPreferences.Editor edit = s.prefs.edit()
-                            .putInt("app_bg", app.getSelectedItemPosition())
-                            .putInt("bg_default", widget.getSelectedItemPosition())
-                            .putInt("alpha_default", alpha.getProgress());
-                    for (int id : AppWidgetManager.getInstance(this).getAppWidgetIds(new ComponentName(this, GymWidget.class))) {
-                        edit.putInt("bg_" + id, widget.getSelectedItemPosition()).putInt("alpha_" + id, alpha.getProgress());
-                    }
-                    edit.apply();
+                    s.setAppearance(app.getSelectedItemPosition(), widget.getSelectedItemPosition(), alpha.getProgress());
                     changed();
                 })
                 .setNegativeButton(s.t("Cancel", "Huỷ"), null)
                 .show();
+    }
+
+    private LinearLayout tile(String value, String label, int color, View.OnClickListener click) {
+        LinearLayout t = column();
+        t.setBackground(round(CARD, 16));
+        t.setPadding(dp(12), dp(10), dp(12), dp(10));
+        t.addView(text(value, 24, color, true));
+        t.addView(text(label, 12, MUTED, false));
+        if (click != null) t.setOnClickListener(click);
+        return t;
+    }
+
+    private void dayMenu(String id, LocalDate d) {
+        LocalDate end = s.expiry(id);
+        List<String> names = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        names.add(s.t("Set membership end date here", "Đặt ngày hết membership ở đây"));
+        actions.add(() -> {
+            s.setExpiry(id, d);
+            changed();
+        });
+        if (end != null) {
+            names.add(s.t("Remove end date (", "Xoá ngày hết hạn (") + end.format(DATE) + ")");
+            actions.add(() -> {
+                s.setExpiry(id, null);
+                changed();
+            });
+        }
+        show(d.format(DATE), names.toArray(new String[0]), actions.toArray(new Runnable[0]));
     }
 
     private void detail(LinearLayout box, JSONObject h) {
@@ -382,26 +423,40 @@ public class MainActivity extends Activity {
         LocalDate today = LocalDate.now();
         boolean done = days.contains(today);
 
-        LinearLayout tiles = row();
+        LocalDate expiry = s.expiry(id);
+        int mode = s.prefs.getInt("tile", 0);
         long thisMonth = days.stream().filter(d -> YearMonth.from(d).equals(YearMonth.now())).count();
-        long thisYear = days.stream().filter(d -> d.getYear() == today.getYear()).count();
-        long[] values = {thisMonth, thisYear, days.size()};
-        String[] labels = {s.t("This month", "Tháng này"), s.t("This year", "Năm nay"), s.t("Total", "Tổng")};
-        for (int i = 0; i < 3; i++) {
-            LinearLayout tile = column();
-            tile.setBackground(round(CARD, 16));
-            tile.setPadding(dp(12), dp(10), dp(12), dp(10));
-            tile.addView(text(String.valueOf(values[i]), 24, color, true));
-            tile.addView(text(labels[i], 12, MUTED, false));
-            LinearLayout.LayoutParams p = weight();
-            if (i > 0) p.leftMargin = dp(8);
-            tiles.addView(tile, p);
+        String cycleValue, cycleLabel;
+        if (mode == 0) {
+            cycleValue = String.valueOf(days.stream().filter(d -> d.getYear() == today.getYear()).count());
+            cycleLabel = s.t("This year", "Năm nay");
+        } else if (mode == 1) {
+            cycleValue = String.valueOf(days.size());
+            cycleLabel = s.t("Total", "Tổng");
+        } else {
+            cycleValue = days.isEmpty() ? "0.0" : String.format(Locale.US, "%.1f", ChronoUnit.DAYS.between(days.first(), today) / 365.25);
+            cycleLabel = s.t("Years training", "Năm tập");
+        }
+        LinearLayout tiles = row();
+        tiles.addView(tile(String.valueOf(thisMonth), s.t("This month", "Tháng này"), color, null), weight());
+        LinearLayout.LayoutParams second = weight();
+        second.leftMargin = dp(8);
+        tiles.addView(tile(cycleValue, cycleLabel + " ↻", color, v -> {
+            s.prefs.edit().putInt("tile", (mode + 1) % 3).apply();
+            render();
+        }), second);
+        if (expiry != null) {
+            // The end date itself counts as the last day.
+            LinearLayout.LayoutParams third = weight();
+            third.leftMargin = dp(8);
+            tiles.addView(tile(String.valueOf(Math.max(0, ChronoUnit.DAYS.between(today, expiry) + 1)),
+                    s.t("Days left", "Ngày còn lại"), color, null), third);
         }
         box.addView(tiles, top(12));
 
         box.addView(pill(done ? s.t("✓ Done today", "✓ Đã tập hôm nay") : s.t("Tick today", "Tick hôm nay"),
-                done ? SOFT : color, done ? color : DARK, () -> {
-                    s.toggle(id, LocalDate.now());
+                done ? 0xFF3A404A : color, done ? MUTED : DARK, () -> {
+                    if (s.toggle(id, LocalDate.now())) Haptics.tick(this, false);
                     changed();
                 }), top(12));
 
@@ -449,6 +504,8 @@ public class MainActivity extends Activity {
             week.addView(t, weight());
         }
         calendar.addView(week, top(10));
+        LocalDate expiry = s.expiry(id);
+        boolean lunar = s.prefs.getBoolean("lunar", false);
         int day = 2 - month.atDay(1).getDayOfWeek().getValue();
         // Always six rows, so the card keeps its height while swiping.
         for (int r = 0; r < 6; r++) {
@@ -463,11 +520,32 @@ public class MainActivity extends Activity {
                     GradientDrawable circle = round(on ? color : 0, 18);
                     if (d.equals(today)) circle.setStroke(dp(2), TEXT);
                     t.setBackground(circle);
-                    if (!d.isAfter(today)) t.setOnClickListener(v -> {
-                        s.toggle(id, d);
+                    FrameLayout box = new FrameLayout(this);
+                    box.addView(t, new FrameLayout.LayoutParams(-1, -1));
+                    if (lunar) {
+                        // Lunar day, small at the bottom right; the first of a lunar month also shows the month.
+                        t.setPadding(0, 0, 0, dp(3));
+                        TextView l = text(Lunar.label(d), 8, on ? DARK : d.isAfter(today) ? 0xFF4B5563 : MUTED, false);
+                        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+                        lp.rightMargin = dp(4);
+                        lp.bottomMargin = dp(3);
+                        box.addView(l, lp);
+                    }
+                    if (d.equals(expiry)) {
+                        TextView flag = text("★", 9, on ? DARK : color, true);
+                        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+                        fp.rightMargin = dp(5);
+                        box.addView(flag, fp);
+                    }
+                    if (!d.isAfter(today)) box.setOnClickListener(v -> {
+                        if (s.toggle(id, d)) Haptics.tick(this, false);
                         changed();
                     });
-                    cell.addView(t, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
+                    box.setOnLongClickListener(v -> {
+                        dayMenu(id, d);
+                        return true;
+                    });
+                    cell.addView(box, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
                 }
                 line.addView(cell, new LinearLayout.LayoutParams(0, dp(42), 1));
             }
@@ -550,8 +628,9 @@ public class MainActivity extends Activity {
         startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), IMPORT);
     }
 
-    private void pickExport(JSONObject h) {
+    private void pickExport(JSONObject h, boolean habitKit) {
         exportId = h.optString("id");
+        exportHabitKit = habitKit;
         String name = h.optString("name").replaceAll("[^\\p{L}\\p{N}]+", "_");
         startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("application/json").putExtra(Intent.EXTRA_TITLE, "gymtrack_" + name + "_" + LocalDate.now() + ".json"), EXPORT);
@@ -570,7 +649,7 @@ public class MainActivity extends Activity {
                 syncNow();
             } else if (request == EXPORT) {
                 try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
-                    out.write(s.export(exportId).getBytes(StandardCharsets.UTF_8));
+                    out.write((exportHabitKit ? s.export(exportId) : s.exportCompact(exportId)).getBytes(StandardCharsets.UTF_8));
                 }
                 Toast.makeText(this, s.t("Exported", "Đã export"), Toast.LENGTH_SHORT).show();
             } else if (request == IMPORT) {
