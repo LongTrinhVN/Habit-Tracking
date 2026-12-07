@@ -23,7 +23,8 @@ import java.util.Set;
 public class GymWidget extends AppWidgetProvider {
     private static final String TOGGLE = "vn.longtrinh.gymtrack.TOGGLE";
     private static final String MIDNIGHT = "vn.longtrinh.gymtrack.MIDNIGHT";
-    private static final int GREY = 0xFF4B5563, GREY_TEXT = 0xFFE5E7EB, DARK = 0xFF101216;
+    private static final int GREY = 0xFF9CA3AF, GREY_TEXT = 0xFFF3F4F6, DARK = 0xFF101216;
+    private static final int GREY_ALPHA = 153; // 0.6
 
     @Override
     public void onReceive(Context c, Intent i) {
@@ -47,6 +48,13 @@ public class GymWidget extends AppWidgetProvider {
     @Override
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
         for (int id : ids) update(c, m, id);
+        schedule(c);
+    }
+
+    /** Redraws every widget and sets the next midnight refresh; used when the app is opened. */
+    static void refresh(Context c) {
+        if (AppWidgetManager.getInstance(c).getAppWidgetIds(new ComponentName(c, GymWidget.class)).length == 0) return;
+        updateAll(c);
         schedule(c);
     }
 
@@ -99,6 +107,7 @@ public class GymWidget extends AppWidgetProvider {
         if (h == null) {
             v.setImageViewBitmap(R.id.grid, null);
             v.setInt(R.id.tickBg, "setColorFilter", 0xFF84CC16);
+            v.setInt(R.id.tickBg, "setImageAlpha", 255);
             v.setTextColor(R.id.tick, DARK);
             v.setTextViewText(R.id.tick, s.t("Open app", "Mở app"));
             v.setOnClickPendingIntent(R.id.tickBox, open);
@@ -124,6 +133,7 @@ public class GymWidget extends AppWidgetProvider {
             // Once today is ticked the button goes grey; tapping it again still unticks.
             boolean done = days.contains(today);
             v.setInt(R.id.tickBg, "setColorFilter", done ? GREY : color);
+            v.setInt(R.id.tickBg, "setImageAlpha", done ? GREY_ALPHA : 255);
             v.setTextColor(R.id.tick, done ? GREY_TEXT : DARK);
             v.setTextViewText(R.id.tick, label);
             Intent toggle = new Intent(c, GymWidget.class).setAction(TOGGLE).putExtra("habit", habitId);

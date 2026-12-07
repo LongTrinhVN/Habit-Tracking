@@ -9,6 +9,12 @@ import android.content.SharedPreferences;
 import android.widget.SeekBar;
 import android.widget.Switch;
 import android.content.Intent;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.Icon;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
@@ -78,6 +84,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // Opening the app also refreshes the widgets and the midnight refresh, in case Android skipped them.
+        GymWidget.refresh(this);
         render();
     }
 
@@ -88,6 +96,8 @@ public class MainActivity extends Activity {
 
     private int BG, CARD, SOFT;
     private static final int TEXT = 0xFFF3F4F6, MUTED = 0xFF9CA3AF, DARK = 0xFF101216;
+    private static final int DONE_BG = 0x999CA3AF; // light grey at 0.6 alpha
+    private static final int ORANGE = 0xFFF97316;
 
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
@@ -223,6 +233,7 @@ public class MainActivity extends Activity {
         boolean lunar = s.prefs.getBoolean("lunar", false);
         show(null, new String[]{vi ? "English" : "Tiếng Việt", s.t("Appearance", "Giao diện"),
                         s.t("Lunar calendar: ", "Lịch âm: ") + (lunar ? s.t("on", "bật") : s.t("off", "tắt")),
+                        s.t("Home screen shortcut", "Lối tắt ra màn hình chính"),
                         s.t("Drive backup", "Sao lưu Drive")},
                 () -> {
                     s.prefs.edit().putString("lang", vi ? "en" : "vi").apply();
@@ -235,7 +246,45 @@ public class MainActivity extends Activity {
                     s.settingsChanged();
                     render();
                 },
+                this::shortcutDialog,
                 this::backupDialog);
+    }
+
+    /** Adds a home screen icon with a name typed by the user; the app's own name stays the same. */
+    private void shortcutDialog() {
+        ShortcutManager manager = getSystemService(ShortcutManager.class);
+        if (manager == null || !manager.isRequestPinShortcutSupported()) {
+            Toast.makeText(this, s.t("This launcher cannot add shortcuts", "Launcher này không hỗ trợ thêm lối tắt"), Toast.LENGTH_LONG).show();
+            return;
+        }
+        LinearLayout box = column();
+        box.setPadding(dp(24), dp(12), dp(24), 0);
+        EditText name = new EditText(this);
+        name.setSingleLine(true);
+        name.setText("Gym Track");
+        name.setSelectAllOnFocus(true);
+        box.addView(name);
+        new AlertDialog.Builder(this)
+                .setTitle(s.t("Name for the new icon", "Tên cho biểu tượng mới"))
+                .setView(box)
+                .setPositiveButton("OK", (d, w) -> {
+                    String label = name.getText().toString().trim();
+                    if (label.isEmpty()) return;
+                    Drawable drawable = getDrawable(R.drawable.icon);
+                    Bitmap bitmap = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888);
+                    drawable.setBounds(0, 0, 192, 192);
+                    drawable.draw(new Canvas(bitmap));
+                    ShortcutInfo info = new ShortcutInfo.Builder(this, "gym_" + System.currentTimeMillis())
+                            .setShortLabel(label).setLongLabel(label)
+                            .setIcon(Icon.createWithBitmap(bitmap))
+                            .setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN))
+                            .build();
+                    if (!manager.requestPinShortcut(info, null)) {
+                        Toast.makeText(this, s.t("The launcher refused the shortcut", "Launcher từ chối lối tắt"), Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton(s.t("Cancel", "Huỷ"), null)
+                .show();
     }
 
     private void addMenu() {
@@ -399,21 +448,18 @@ public class MainActivity extends Activity {
 
     private void dayMenu(String id, LocalDate d) {
         LocalDate end = s.expiry(id);
-        List<String> names = new ArrayList<>();
-        List<Runnable> actions = new ArrayList<>();
-        names.add(s.t("Set membership end date here", "Đặt ngày hết membership ở đây"));
-        actions.add(() -> {
-            s.setExpiry(id, d);
-            changed();
-        });
+        // With an end date set the only choice is to remove it; to move it, remove it and set a new one.
         if (end != null) {
-            names.add(s.t("Remove end date (", "Xoá ngày hết hạn (") + end.format(DATE) + ")");
-            actions.add(() -> {
+            show(d.format(DATE), new String[]{s.t("Remove end date (", "Xoá ngày hết hạn (") + end.format(DATE) + ")"}, () -> {
                 s.setExpiry(id, null);
                 changed();
             });
+        } else {
+            show(d.format(DATE), new String[]{s.t("Set membership end date here", "Đặt ngày hết membership ở đây")}, () -> {
+                s.setExpiry(id, d);
+                changed();
+            });
         }
-        show(d.format(DATE), names.toArray(new String[0]), actions.toArray(new Runnable[0]));
     }
 
     private void detail(LinearLayout box, JSONObject h) {
@@ -441,7 +487,7 @@ public class MainActivity extends Activity {
         tiles.addView(tile(String.valueOf(thisMonth), s.t("This month", "Tháng này"), color, null), weight());
         LinearLayout.LayoutParams second = weight();
         second.leftMargin = dp(8);
-        tiles.addView(tile(cycleValue, cycleLabel + " ↻", color, v -> {
+        tiles.addView(tile(cycleValue, cycleLabel + " ⇄", color, v -> {
             s.prefs.edit().putInt("tile", (mode + 1) % 3).apply();
             render();
         }), second);
@@ -455,7 +501,7 @@ public class MainActivity extends Activity {
         box.addView(tiles, top(12));
 
         box.addView(pill(done ? s.t("✓ Done today", "✓ Đã tập hôm nay") : s.t("Tick today", "Tick hôm nay"),
-                done ? 0xFF3A404A : color, done ? MUTED : DARK, () -> {
+                done ? DONE_BG : color, done ? TEXT : DARK, () -> {
                     if (s.toggle(id, LocalDate.now())) Haptics.tick(this, false);
                     changed();
                 }), top(12));
@@ -515,27 +561,29 @@ public class MainActivity extends Activity {
                 if (day >= 1 && day <= month.lengthOfMonth()) {
                     LocalDate d = month.atDay(day);
                     boolean on = days.contains(d);
-                    TextView t = text(String.valueOf(day), 14, on ? DARK : d.isAfter(today) ? 0xFF4B5563 : TEXT, on);
+                    TextView t = text(String.valueOf(day), 14, d.isAfter(today) ? 0xFF4B5563 : TEXT, on);
                     t.setGravity(Gravity.CENTER);
                     GradientDrawable circle = round(on ? color : 0, 18);
-                    if (d.equals(today)) circle.setStroke(dp(2), TEXT);
+                    boolean last = d.equals(expiry);
+                    // The membership end date gets an orange ring and a small label; today keeps a white ring.
+                    if (last) circle.setStroke(dp(2), ORANGE);
+                    else if (d.equals(today)) circle.setStroke(dp(2), TEXT);
                     t.setBackground(circle);
                     FrameLayout box = new FrameLayout(this);
                     box.addView(t, new FrameLayout.LayoutParams(-1, -1));
                     if (lunar) {
                         // Lunar day, small at the bottom right; the first of a lunar month also shows the month.
-                        t.setPadding(0, 0, 0, dp(3));
-                        TextView l = text(Lunar.label(d), 8, on ? DARK : d.isAfter(today) ? 0xFF4B5563 : MUTED, false);
+                        t.setPadding(0, last ? dp(5) : 0, 0, dp(3));
+                        TextView l = text(Lunar.label(d), 8, on ? TEXT : d.isAfter(today) ? 0xFF4B5563 : MUTED, false);
                         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
                         lp.rightMargin = dp(4);
                         lp.bottomMargin = dp(3);
                         box.addView(l, lp);
                     }
-                    if (d.equals(expiry)) {
-                        TextView flag = text("★", 9, on ? DARK : color, true);
-                        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
-                        fp.rightMargin = dp(5);
-                        box.addView(flag, fp);
+                    if (last) {
+                        t.setPadding(0, dp(5), 0, lunar ? dp(3) : 0);
+                        TextView end = text(s.t("END", "HẾT"), 7, on ? DARK : ORANGE, true);
+                        box.addView(end, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
                     }
                     if (!d.isAfter(today)) box.setOnClickListener(v -> {
                         if (s.toggle(id, d)) Haptics.tick(this, false);

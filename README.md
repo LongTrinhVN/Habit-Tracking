@@ -24,12 +24,13 @@ Update over the existing app. Do not uninstall it: that deletes the data on the 
 
 ## Features
 - Several tracks, each with its own colour; each widget shows one chosen track
-- Widget: last 4 weeks, tick today, this month's count, resizable, adjustable background colour and opacity (widget setup, or app menu > Appearance). It refreshes at midnight, and the tick button turns grey once today is done
+- Widget: last 4 weeks, tick today, this month's count, resizable, adjustable background colour and opacity (widget setup, or app menu > Appearance). It refreshes at midnight and whenever the app is opened, and the tick button turns light grey once today is done
 - Short vibration when you tick (app and widget), none when you untick
 - Swipe the calendar (month) and month chart (year); calendar back-fill, month and year bar charts, optional weekly goal (off by default)
 - Stat tiles: this month, plus a tile you tap to cycle this year, total and years of training
-- Membership end date per track: long-press a day on the calendar to set or remove it; a third tile then counts the days left (the end date counts as the last day)
+- Membership end date per track: long-press a day on the calendar to set it (long-press again to remove it); the day gets an orange ring and an END label, and a third tile counts the days left (the end date counts as the last day)
 - Optional lunar calendar (Vietnamese, UTC+7) in the app menu: small lunar day at the bottom right of each day, with the month on the first lunar day
+- App menu > Home screen shortcut adds an icon with any name you type (the app's own name does not change)
 - `+` creates or imports a track; long-press a track to edit, delete, export or set a weekly goal
 - Updates signed with the same key keep data, settings and the chosen backup file
 - Backup to a chosen file (e.g. Google Drive), manual or automatic, one way, always overwriting the same file; restore with `+` > Import
@@ -65,7 +66,7 @@ Version: the number in the `VERSION` file is the release name. A big update rais
 - Colour and opacity of each widget are tied to that widget, so a restore only brings back the defaults. Add the widget again on a new phone.
 - Re-importing an exported file into HabitKit has not been tested.
 - Vibration from the widget depends on the phone: Android may block it for apps in the background.
-- A few lunar months can differ by one day from other almanacs when a new moon falls close to midnight.
+- The lunar calendar is computed on the phone. It matched an independent astronomical calculation for every day from 2026 to 2046 and the xemlicham.com month starts for the years checked (2026 to 2028, 2031, 2033, 2035). Other almanacs can differ by one day when a new moon falls close to midnight.
 
 ## Data
 Never commit personal export files (`*.json` is in `.gitignore`).
