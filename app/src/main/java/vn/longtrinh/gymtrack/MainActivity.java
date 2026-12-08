@@ -925,8 +925,14 @@ public class MainActivity extends Activity {
         java.util.Set<Long> chosen = Cal.chosen(this);
         LinearLayout box = column();
         box.setPadding(dp(20), dp(12), dp(20), dp(4));
-        box.addView(text(s.t("Tick the calendars to show in the app and the widget, and to add events to. Events you add here go to Google Calendar, and events added there to a ticked calendar show up here. Unticking only hides a calendar here; nothing is deleted. A calendar added to the phone later starts unticked.",
-                "Tick các lịch muốn hiện trong app và widget, và để thêm sự kiện vào. Sự kiện thêm ở đây sẽ sang Google Calendar, và sự kiện thêm bên đó vào lịch đã tick sẽ hiện ở đây. Bỏ tick chỉ ẩn lịch trong app, không xoá gì. Lịch mới thêm vào điện thoại sau này mặc định chưa tick."), 12, MUTED, false));
+        box.addView(text(s.t("Tick the calendars to show in the app and the widget, and to add events to. Events you add here go to Google Calendar, and events added there to a ticked calendar show up here. Ticking a hidden or non-syncing calendar switches it on in Android. Unticking only hides a calendar here; nothing is deleted. Only Google accounts are listed; a calendar added later starts unticked.",
+                "Tick các lịch muốn hiện trong app và widget, và để thêm sự kiện vào. Sự kiện thêm ở đây sẽ sang Google Calendar, và sự kiện thêm bên đó vào lịch đã tick sẽ hiện ở đây. Tick một lịch đang ẩn hoặc tắt đồng bộ sẽ bật nó trong Android. Bỏ tick chỉ ẩn lịch trong app, không xoá gì. Chỉ liệt kê tài khoản Google; lịch mới thêm sau này mặc định chưa tick."), 12, MUTED, false));
+        LinearLayout accountButtons = row();
+        accountButtons.addView(button(s.t("Account sync settings", "Cài đặt đồng bộ tài khoản"), () ->
+                startActivity(new Intent(Settings.ACTION_SYNC_SETTINGS))), weight());
+        accountButtons.addView(button(s.t("Add Google account", "Thêm tài khoản Google"), () ->
+                startActivity(new Intent(Settings.ACTION_ADD_ACCOUNT).putExtra(Settings.EXTRA_ACCOUNT_TYPES, new String[]{"com.google"}))), weight());
+        box.addView(accountButtons, top(6));
         List<android.widget.CheckBox> boxes = new ArrayList<>();
         List<Long> ids = new ArrayList<>();
         String account = null;
@@ -950,10 +956,12 @@ public class MainActivity extends Activity {
             final android.widget.CheckBox header = head;
             final List<android.widget.CheckBox> group = kids;
             android.widget.CheckBox row = new android.widget.CheckBox(this);
-            android.text.SpannableString label = new android.text.SpannableString("● " + k.name);
+            String note = !k.visible ? s.t(" (hidden in Google Calendar)", " (đang ẩn trong Google Calendar)")
+                    : !k.syncOn ? s.t(" (sync off)", " (đồng bộ đang tắt)") : "";
+            android.text.SpannableString label = new android.text.SpannableString("● " + k.name + note);
             label.setSpan(new android.text.style.ForegroundColorSpan(k.color), 0, 1, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
             row.setText(label);
-            row.setChecked(chosen == null || chosen.contains(k.id));
+            row.setChecked(chosen == null ? k.visible : chosen.contains(k.id));
             row.setOnCheckedChangeListener((v, on) -> {
                 boolean all = true;
                 for (android.widget.CheckBox kid : group) all &= kid.isChecked();
@@ -976,8 +984,21 @@ public class MainActivity extends Activity {
                 .setView(scrollBox)
                 .setPositiveButton("OK", (d, w) -> {
                     java.util.Set<Long> picked = new java.util.HashSet<>();
-                    for (int i = 0; i < boxes.size(); i++) if (boxes.get(i).isChecked()) picked.add(ids.get(i));
+                    int refused = 0;
+                    for (int i = 0; i < boxes.size(); i++) {
+                        if (!boxes.get(i).isChecked()) continue;
+                        picked.add(ids.get(i));
+                        Cal.Calendar k = list.get(i);
+                        // A ticked calendar that is hidden or not syncing is switched on, or it would stay empty.
+                        if ((!k.visible || !k.syncOn) && !Cal.enable(this, k.id)) refused++;
+                    }
                     Cal.saveChosen(this, picked);
+                    Context app = getApplicationContext();
+                    Weather.EXEC.execute(() -> Cal.requestSync(app));
+                    if (refused > 0) {
+                        Toast.makeText(this, s.t("Android refused to switch " + refused + " calendar(s) on. Turn them on in the Google Calendar app (Settings).",
+                                "Android không cho bật " + refused + " lịch. Hãy bật trong app Google Calendar (Cài đặt)."), Toast.LENGTH_LONG).show();
+                    }
                     changed();
                 })
                 .setNegativeButton(s.t("Cancel", "Huỷ"), null)

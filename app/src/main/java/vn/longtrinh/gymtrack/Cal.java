@@ -36,7 +36,7 @@ final class Cal {
         long id;
         String name, account, type;
         int color;
-        boolean primary;
+        boolean primary, visible = true, syncOn = true;
 
         String label() {
             return account == null || account.isEmpty() || account.equals(name) ? name : name + " (" + account + ")";
@@ -74,9 +74,12 @@ final class Cal {
     static List<Event> range(Context c, LocalDate from, LocalDate to) {
         List<Event> out = new ArrayList<>();
         if (!canRead(c)) return out;
+        Set<Long> allowed = new HashSet<>();
+        for (Calendar k : load(c, Calendars.CAL_ACCESS_READ, true)) allowed.add(k.id);
         Set<Long> chosen = chosen(c);
-        if (chosen != null && chosen.isEmpty()) return out;
-        String only = chosen == null ? null : Instances.CALENDAR_ID + " IN (" + join(chosen) + ")";
+        if (chosen != null) allowed.retainAll(chosen);
+        if (allowed.isEmpty()) return out;
+        String only = Instances.CALENDAR_ID + " IN (" + join(allowed) + ")";
         Uri.Builder b = Instances.CONTENT_BY_DAY_URI.buildUpon();
         ContentUris.appendId(b, from.getLong(JulianFields.JULIAN_DAY));
         ContentUris.appendId(b, to.getLong(JulianFields.JULIAN_DAY));
@@ -160,25 +163,28 @@ final class Cal {
     static List<Calendar> calendars(Context c) {
         List<Calendar> out = new ArrayList<>();
         Set<Long> chosen = chosen(c);
-        for (Calendar k : load(c, Calendars.CAL_ACCESS_CONTRIBUTOR)) if (chosen == null || chosen.contains(k.id)) out.add(k);
+        for (Calendar k : load(c, Calendars.CAL_ACCESS_CONTRIBUTOR, false)) if (chosen == null || chosen.contains(k.id)) out.add(k);
         return out;
     }
 
-    /** Every visible calendar the phone knows, for the list where the user ticks what to sync, by account then name. */
+    /** Every Google calendar the phone knows, hidden or not synced ones too, for the list where the user ticks what to sync. */
     static List<Calendar> all(Context c) {
-        List<Calendar> out = load(c, Calendars.CAL_ACCESS_READ);
+        List<Calendar> out = load(c, Calendars.CAL_ACCESS_READ, true);
         out.sort(Comparator.comparing((Calendar k) -> String.valueOf(k.account)).thenComparing(k -> !k.primary)
                 .thenComparing(k -> String.valueOf(k.name)));
         return out;
     }
 
-    private static List<Calendar> load(Context c, int minAccess) {
+    /** Google accounts only: the phone's local calendars and other vendors' calendars are left out. */
+    private static List<Calendar> load(Context c, int minAccess, boolean withHidden) {
         List<Calendar> out = new ArrayList<>();
         if (!canRead(c)) return out;
         String[] projection = {Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE,
-                Calendars.CALENDAR_COLOR, Calendars.IS_PRIMARY};
+                Calendars.CALENDAR_COLOR, Calendars.IS_PRIMARY, Calendars.VISIBLE, Calendars.SYNC_EVENTS};
         try (Cursor q = c.getContentResolver().query(Calendars.CONTENT_URI, projection,
-                Calendars.CALENDAR_ACCESS_LEVEL + ">=? AND " + Calendars.VISIBLE + "=1", new String[]{String.valueOf(minAccess)}, null)) {
+                Calendars.CALENDAR_ACCESS_LEVEL + ">=? AND " + Calendars.ACCOUNT_TYPE + "=?"
+                        + (withHidden ? "" : " AND " + Calendars.VISIBLE + "=1"),
+                new String[]{String.valueOf(minAccess), "com.google"}, null)) {
             while (q != null && q.moveToNext()) {
                 Calendar k = new Calendar();
                 k.id = q.getLong(0);
@@ -187,6 +193,8 @@ final class Cal {
                 k.type = q.getString(3);
                 k.color = 0xFF000000 | q.getInt(4);
                 k.primary = q.getInt(5) == 1;
+                k.visible = q.getInt(6) == 1;
+                k.syncOn = q.getInt(7) == 1;
                 out.add(k);
             }
         } catch (Exception ignored) {
@@ -194,6 +202,18 @@ final class Cal {
         }
         out.sort(Comparator.comparing((Calendar k) -> !k.primary));
         return out;
+    }
+
+    /** Turns on showing and syncing for a calendar the user ticked. Returns false if Android refused. */
+    static boolean enable(Context c, long calendarId) {
+        try {
+            ContentValues v = new ContentValues();
+            v.put(Calendars.VISIBLE, 1);
+            v.put(Calendars.SYNC_EVENTS, 1);
+            return c.getContentResolver().update(ContentUris.withAppendedId(Calendars.CONTENT_URI, calendarId), v, null, null) > 0;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** The ticked calendar ids, or null while the user has never chosen (then every calendar counts). */
