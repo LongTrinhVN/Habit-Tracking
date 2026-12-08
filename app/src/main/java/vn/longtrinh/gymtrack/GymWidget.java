@@ -13,6 +13,8 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.content.SharedPreferences;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.widget.RemoteViews;
@@ -47,6 +49,9 @@ public class GymWidget extends AppWidgetProvider {
             // Keep the process alive until a queued auto sync has finished.
             PendingResult pending = goAsync();
             DriveSync.QUEUE.execute(pending::finish);
+        } else if (Stopwatch.CMD.equals(action)) {
+            // A button of the stopwatch on the widget or in its notification.
+            Stopwatch.command(c, i.getStringExtra("cmd"));
         } else if (REFRESH.equals(action)) {
             // Tapping the weather and events column reloads the weather now.
             PendingResult pending = goAsync();
@@ -170,12 +175,45 @@ public class GymWidget extends AppWidgetProvider {
             boolean calendarOk = Cal.canRead(c);
             List<Cal.Event> events = calendarOk ? Cal.forDay(Cal.range(c, today, today), today) : new java.util.ArrayList<>();
             int sideWidth = Math.round((inner - 8) * 0.47f);
-            int sideHeight = Math.max(40, (height > 0 ? height : 120) - 16);
+            int sideHeight = Math.max(40, (height > 0 ? height : 120) - 16 - 33); // 33: the stopwatch row under the column
             v.setImageViewBitmap(R.id.side, side(s, Weather.cached(s.prefs), events, calendarOk, sideWidth, sideHeight, scale));
             v.setOnClickPendingIntent(R.id.side, PendingIntent.getBroadcast(c, id + 100_000,
                     new Intent(c, GymWidget.class).setAction(REFRESH), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+            stopwatch(c, s, v, scale);
         }
         m.updateAppWidget(id, v);
+    }
+
+    /** The stopwatch row at the bottom of the side column: one play button, or time with pause/continue and stop. */
+    private static void stopwatch(Context c, Store s, RemoteViews v, float scale) {
+        SharedPreferences p = s.prefs;
+        String state = Stopwatch.state(p);
+        boolean running = state.equals("run");
+        PendingIntent toggle = PendingIntent.getBroadcast(c, 200_001, new Intent(c, GymWidget.class)
+                .setAction(Stopwatch.CMD).putExtra("cmd", "toggle"), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent stop = PendingIntent.getBroadcast(c, 200_002, new Intent(c, GymWidget.class)
+                .setAction(Stopwatch.CMD).putExtra("cmd", "stop"), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        int play = Stopwatch.color(p, Stopwatch.PLAY, Stopwatch.PLAY_DEFAULT);
+        v.setOnClickPendingIntent(R.id.swPlay, toggle);
+        v.setOnClickPendingIntent(R.id.swLabel, toggle);
+        v.setOnClickPendingIntent(R.id.swStop, stop);
+        if (state.equals("idle")) {
+            v.setTextViewText(R.id.swLabel, s.t("Stopwatch", "Bấm giờ"));
+            v.setViewVisibility(R.id.swLabel, android.view.View.VISIBLE);
+            v.setViewVisibility(R.id.swTime, android.view.View.GONE);
+            v.setViewVisibility(R.id.swStop, android.view.View.GONE);
+            v.setImageViewBitmap(R.id.swPlay, Stopwatch.button(play, "play", 28, scale));
+        } else {
+            v.setViewVisibility(R.id.swLabel, android.view.View.GONE);
+            v.setViewVisibility(R.id.swTime, android.view.View.VISIBLE);
+            v.setViewVisibility(R.id.swStop, android.view.View.VISIBLE);
+            v.setChronometer(R.id.swTime, SystemClock.elapsedRealtime() - Stopwatch.elapsed(p), null, running);
+            v.setTextColor(R.id.swTime, running ? 0xFFF3F4F6 : GREY);
+            v.setImageViewBitmap(R.id.swPlay, running
+                    ? Stopwatch.button(Stopwatch.color(p, Stopwatch.PAUSE, Stopwatch.PAUSE_DEFAULT), "pause", 28, scale)
+                    : Stopwatch.button(play, "play", 28, scale));
+            v.setImageViewBitmap(R.id.swStop, Stopwatch.button(Stopwatch.color(p, Stopwatch.STOP, Stopwatch.STOP_DEFAULT), "stop", 28, scale));
+        }
     }
 
     /** Last 4 weeks, Monday first, with the day of the month in each square, drawn to the widget's size (in dp). */

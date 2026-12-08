@@ -1,0 +1,160 @@
+package vn.longtrinh.gymtrack;
+
+import android.Manifest;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.os.Build;
+import android.os.SystemClock;
+import android.widget.RemoteViews;
+
+/**
+ * One stopwatch for the whole app. Only the state is stored (running or paused, the start time moved by the
+ * paused time, or the time kept while paused), so it keeps counting while the app is closed. The widget, the app
+ * and the notification all draw their own ticking clock from it.
+ */
+final class Stopwatch {
+    static final String CMD = "vn.longtrinh.gymtrack.STOPWATCH";
+    static final String PLAY = "sw_c_play", PAUSE = "sw_c_pause", STOP = "sw_c_stop";
+    static final int PLAY_DEFAULT = 0, PAUSE_DEFAULT = 7, STOP_DEFAULT = 5;
+    static final int[] COLORS = {0xFF3B82F6, 0xFF22C55E, 0xFF14B8A6, 0xFFA855F7, 0xFFEC4899, 0xFFEF4444, 0xFFF59E0B, 0xFF6B7280};
+    private static final String CHANNEL = "stopwatch";
+    private static final int NOTE = 7001;
+
+    /** Set by the open app so it redraws when a button on the widget or the notification is used. */
+    static Runnable listener;
+
+    static String[] names(Store s) {
+        return s.t("Blue,Green,Teal,Purple,Pink,Red,Amber,Grey", "Xanh dương,Xanh lá,Xanh ngọc,Tím,Hồng,Đỏ,Hổ phách,Xám").split(",");
+    }
+
+    static int color(SharedPreferences p, String key, int fallback) {
+        int i = p.getInt(key, fallback);
+        return COLORS[i >= 0 && i < COLORS.length ? i : fallback];
+    }
+
+    private static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences("settings", Context.MODE_PRIVATE);
+    }
+
+    /** "idle", "run" or "pause". */
+    static String state(SharedPreferences p) {
+        String s = p.getString("sw_state", "idle");
+        return s.equals("run") || s.equals("pause") ? s : "idle";
+    }
+
+    static long elapsed(SharedPreferences p) {
+        String s = state(p);
+        if (s.equals("run")) return Math.max(0, System.currentTimeMillis() - p.getLong("sw_start", System.currentTimeMillis()));
+        return s.equals("pause") ? p.getLong("sw_acc", 0) : 0;
+    }
+
+    /** Starts from 0 when idle, pauses when running, continues when paused; "stop" goes back to idle. */
+    static void command(Context c, String cmd) {
+        SharedPreferences p = prefs(c);
+        String s = state(p);
+        long now = System.currentTimeMillis();
+        SharedPreferences.Editor e = p.edit();
+        if ("stop".equals(cmd)) {
+            e.putString("sw_state", "idle").remove("sw_start").remove("sw_acc");
+        } else if (s.equals("idle")) {
+            e.putString("sw_state", "run").putLong("sw_start", now).putLong("sw_acc", 0);
+        } else if (s.equals("run")) {
+            e.putString("sw_state", "pause").putLong("sw_acc", Math.max(0, now - p.getLong("sw_start", now)));
+        } else {
+            e.putString("sw_state", "run").putLong("sw_start", now - p.getLong("sw_acc", 0));
+        }
+        e.commit();
+        sync(c);
+    }
+
+    /** Redraws the notification, the widgets and the open app from the stored state. */
+    static void sync(Context c) {
+        Context app = c.getApplicationContext();
+        notification(app);
+        GymWidget.updateAll(app);
+        if (listener != null) listener.run();
+    }
+
+    static String format(long ms) {
+        long total = ms / 1000;
+        long h = total / 3600, m = total % 3600 / 60, s = total % 60;
+        return h > 0 ? String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s) : String.format(java.util.Locale.US, "%d:%02d", m, s);
+    }
+
+    private static PendingIntent action(Context c, int code, String cmd) {
+        return PendingIntent.getBroadcast(c, code, new Intent(c, GymWidget.class).setAction(CMD).putExtra("cmd", cmd),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** The ongoing notification, also shown on the lock screen. Needs the notification permission on Android 13+. */
+    private static void notification(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        SharedPreferences p = prefs(c);
+        String state = state(p);
+        if (state.equals("idle")) {
+            nm.cancel(NOTE);
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
+        Store s = new Store(c);
+        boolean run = state.equals("run");
+        long el = elapsed(p);
+        NotificationChannel channel = new NotificationChannel(CHANNEL, s.t("Stopwatch", "Đồng hồ bấm giờ"), NotificationManager.IMPORTANCE_LOW);
+        channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        nm.createNotificationChannel(channel);
+        RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.notif_stopwatch);
+        v.setChronometer(R.id.noteTime, SystemClock.elapsedRealtime() - el, null, run);
+        v.setTextViewText(R.id.noteInfo, run ? s.t("Running", "Đang chạy") : s.t("Paused", "Tạm dừng"));
+        Notification.Builder b = new Notification.Builder(c, CHANNEL)
+                .setSmallIcon(R.drawable.ic_stopwatch)
+                .setContentTitle(s.t("Stopwatch", "Đồng hồ bấm giờ"))
+                .setContentText(format(el))
+                .setStyle(new Notification.DecoratedCustomViewStyle())
+                .setCustomContentView(v)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setColor(color(p, PLAY, PLAY_DEFAULT))
+                .setContentIntent(PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));
+        b.addAction(0, run ? s.t("Pause", "Tạm dừng") : s.t("Resume", "Chạy tiếp"), action(c, 1, "toggle"));
+        b.addAction(0, s.t("Stop", "Dừng"), action(c, 2, "stop"));
+        nm.notify(NOTE, b.build());
+    }
+
+    /** A round button with a white play, pause or stop symbol, drawn to a size in dp. */
+    static Bitmap button(int color, String kind, int dp, float scale) {
+        int px = Math.max(8, Math.round(dp * scale));
+        Bitmap b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(b);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(color);
+        canvas.drawCircle(px / 2f, px / 2f, px / 2f, p);
+        p.setColor(0xFFFFFFFF);
+        float u = px / 24f;
+        if (kind.equals("play")) {
+            Path t = new Path();
+            t.moveTo(9.5f * u, 7 * u);
+            t.lineTo(17.5f * u, 12 * u);
+            t.lineTo(9.5f * u, 17 * u);
+            t.close();
+            canvas.drawPath(t, p);
+        } else if (kind.equals("pause")) {
+            canvas.drawRoundRect(8 * u, 7 * u, 11 * u, 17 * u, u, u, p);
+            canvas.drawRoundRect(13 * u, 7 * u, 16 * u, 17 * u, u, u, p);
+        } else {
+            canvas.drawRoundRect(8 * u, 8 * u, 16 * u, 16 * u, 1.5f * u, 1.5f * u, p);
+        }
+        return b;
+    }
+}

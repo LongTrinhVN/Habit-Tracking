@@ -7,6 +7,9 @@ import android.app.TimePickerDialog;
 import android.content.pm.PackageManager;
 import android.database.ContentObserver;
 import android.os.Build;
+import android.os.SystemClock;
+import android.widget.Chronometer;
+import android.widget.ImageView;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.CalendarContract;
@@ -73,7 +76,7 @@ public class MainActivity extends Activity {
     private YearMonth month = YearMonth.now();
     private int chartYear = LocalDate.now().getYear();
     private ScrollView scroll;
-    private static final int REQ_PERMS = 10, REQ_BG = 11;
+    private static final int REQ_PERMS = 10, REQ_BG = 11, REQ_NOTIF = 12;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable redraw = this::changed;
     // Redraws when Google Calendar changes the phone's calendar, so events added elsewhere show up while the app is open.
@@ -112,6 +115,7 @@ public class MainActivity extends Activity {
         super.onResume();
         // Opening the app also refreshes the widgets and the midnight refresh, in case Android skipped them.
         GymWidget.refresh(this);
+        Stopwatch.listener = this::render;
         askPermissionsOnce();
         watchCalendar();
         render();
@@ -120,6 +124,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        Stopwatch.listener = null;
         ui.removeCallbacks(redraw);
         getContentResolver().unregisterContentObserver(calendarWatcher);
     }
@@ -145,6 +150,7 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
         s = new Store(this);
+        if (code == REQ_NOTIF) Stopwatch.sync(this);
         watchCalendar();
         // Location is allowed only while using the app: explain once how to allow it all the time.
         if (code == REQ_PERMS && Weather.hasLocation(this) && !Weather.hasBackground(this) && !s.prefs.getBoolean("bg_explained", false)) {
@@ -513,10 +519,38 @@ public class MainActivity extends Activity {
         return spinner;
     }
 
-    /** App colour, plus colour and opacity applied to every widget on the home screen. */
+    private Spinner stopwatchColor(String key, int fallback) {
+        Spinner spinner = new Spinner(this);
+        spinner.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, Stopwatch.names(s)) {
+            @Override
+            public View getView(int position, View convert, ViewGroup parent) {
+                return dot(super.getView(position, convert, parent), Stopwatch.COLORS[position]);
+            }
+
+            @Override
+            public View getDropDownView(int position, View convert, ViewGroup parent) {
+                return dot(super.getDropDownView(position, convert, parent), Stopwatch.COLORS[position]);
+            }
+        });
+        spinner.setSelection(s.prefs.getInt(key, fallback));
+        return spinner;
+    }
+
+    private void section(LinearLayout box, String title) {
+        box.addView(text(title, 13, MUTED, true), top(18));
+    }
+
+    private void field(LinearLayout box, String label, View view) {
+        TextView name = new TextView(this);
+        name.setText(label);
+        box.addView(name, top(8));
+        box.addView(view);
+    }
+
+    /** Colours in groups: the app, the widgets and the stopwatch. */
     private void appearance() {
         LinearLayout box = column();
-        box.setPadding(dp(24), dp(12), dp(24), 0);
+        box.setPadding(dp(24), dp(4), dp(24), dp(8));
         Spinner app = backgroundPicker("app_bg");
         Spinner widget = backgroundPicker("bg_default");
         SeekBar alpha = new SeekBar(this);
@@ -530,20 +564,30 @@ public class MainActivity extends Activity {
             public void onStartTrackingTouch(SeekBar bar) { }
             public void onStopTrackingTouch(SeekBar bar) { }
         });
-        TextView appLabel = new TextView(this);
-        appLabel.setText(s.t("App background", "Màu nền app"));
-        TextView widgetLabel = new TextView(this);
-        widgetLabel.setText(s.t("Widget background", "Màu nền widget"));
-        box.addView(appLabel);
-        box.addView(app);
-        box.addView(widgetLabel, top(12));
-        box.addView(widget);
+        Spinner swPlay = stopwatchColor(Stopwatch.PLAY, Stopwatch.PLAY_DEFAULT);
+        Spinner swPause = stopwatchColor(Stopwatch.PAUSE, Stopwatch.PAUSE_DEFAULT);
+        Spinner swStop = stopwatchColor(Stopwatch.STOP, Stopwatch.STOP_DEFAULT);
+        section(box, s.t("App", "App"));
+        field(box, s.t("Background", "Màu nền"), app);
+        section(box, s.t("Widget", "Widget"));
+        field(box, s.t("Background", "Màu nền"), widget);
         box.addView(label, top(12));
         box.addView(alpha);
+        section(box, s.t("Stopwatch", "Đồng hồ bấm giờ"));
+        field(box, s.t("Start and continue button", "Nút chạy và chạy tiếp"), swPlay);
+        field(box, s.t("Pause button", "Nút tạm dừng"), swPause);
+        field(box, s.t("Stop button", "Nút dừng"), swStop);
+        ScrollView scrollBox = new ScrollView(this);
+        scrollBox.addView(box);
         new AlertDialog.Builder(this)
-                .setView(box)
+                .setTitle(s.t("Appearance", "Giao diện"))
+                .setView(scrollBox)
                 .setPositiveButton("OK", (d, which) -> {
                     s.setAppearance(app.getSelectedItemPosition(), widget.getSelectedItemPosition(), alpha.getProgress());
+                    s.prefs.edit().putInt(Stopwatch.PLAY, swPlay.getSelectedItemPosition())
+                            .putInt(Stopwatch.PAUSE, swPause.getSelectedItemPosition())
+                            .putInt(Stopwatch.STOP, swStop.getSelectedItemPosition()).apply();
+                    Stopwatch.sync(this);
                     changed();
                 })
                 .setNegativeButton(s.t("Cancel", "Huỷ"), null)
@@ -1173,11 +1217,19 @@ public class MainActivity extends Activity {
         }
         box.addView(tiles, top(12));
 
-        box.addView(pill(done ? s.t("✓ Done today", "✓ Đã tập hôm nay") : s.t("Tick today", "Tick hôm nay"),
+        TextView tickToday = pill(done ? s.t("✓ Done today", "✓ Đã tập hôm nay") : s.t("Tick today", "Tick hôm nay"),
                 done ? DONE_BG : color, done ? TEXT : DARK, () -> {
                     if (s.toggle(id, LocalDate.now())) Haptics.tick(this, false);
                     changed();
-                }), top(12));
+                });
+        tickToday.setSingleLine(true);
+        tickToday.setPadding(dp(8), 0, dp(8), 0);
+        LinearLayout tickRow = row();
+        tickRow.addView(tickToday, weight());
+        LinearLayout.LayoutParams swGap = new LinearLayout.LayoutParams(-2, -2);
+        swGap.leftMargin = dp(8);
+        tickRow.addView(stopwatchControls(), swGap);
+        box.addView(tickRow, top(12));
 
         SwipeLayout calendar = card(box);
         calendar.onSwipe = step -> {
@@ -1359,6 +1411,56 @@ public class MainActivity extends Activity {
 
     private View swatch(View view, String name) {
         return dot(view, Store.color(name));
+    }
+
+    /** Same row as the tick button: one start button, or the running time with pause/continue and stop. */
+    private View stopwatchControls() {
+        SharedPreferences p = s.prefs;
+        String state = Stopwatch.state(p);
+        boolean running = state.equals("run");
+        int play = Stopwatch.color(p, Stopwatch.PLAY, Stopwatch.PLAY_DEFAULT);
+        LinearLayout r = row();
+        if (state.equals("idle")) {
+            r.addView(pill("⏱ " + s.t("Stopwatch", "Bấm giờ"), play, 0xFFFFFFFF, () -> stopwatchCommand("toggle")));
+            return r;
+        }
+        Chronometer time = new Chronometer(this);
+        time.setTextSize(20);
+        time.setTypeface(Typeface.DEFAULT_BOLD);
+        time.setTextColor(running ? TEXT : MUTED);
+        time.setBase(SystemClock.elapsedRealtime() - Stopwatch.elapsed(p));
+        if (running) time.start();
+        else time.stop();
+        r.addView(time);
+        r.addView(stopwatchButton(running ? "pause" : "play", running ? Stopwatch.color(p, Stopwatch.PAUSE, Stopwatch.PAUSE_DEFAULT) : play,
+                running ? s.t("Pause", "Tạm dừng") : s.t("Resume", "Chạy tiếp"), () -> stopwatchCommand("toggle")), swMargin());
+        r.addView(stopwatchButton("stop", Stopwatch.color(p, Stopwatch.STOP, Stopwatch.STOP_DEFAULT),
+                s.t("Stop", "Dừng"), () -> stopwatchCommand("stop")), swMargin());
+        return r;
+    }
+
+    private LinearLayout.LayoutParams swMargin() {
+        LinearLayout.LayoutParams m = new LinearLayout.LayoutParams(dp(40), dp(40));
+        m.leftMargin = dp(8);
+        return m;
+    }
+
+    private ImageView stopwatchButton(String kind, int color, String description, Runnable action) {
+        ImageView b = new ImageView(this);
+        b.setImageBitmap(Stopwatch.button(color, kind, 40, getResources().getDisplayMetrics().density));
+        b.setContentDescription(description);
+        b.setOnClickListener(v -> action.run());
+        return b;
+    }
+
+    /** Asks once for the notification permission (Android 13+) so the lock screen clock can show. */
+    private void stopwatchCommand(String cmd) {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                && !s.prefs.getBoolean("notif_asked", false)) {
+            s.prefs.edit().putBoolean("notif_asked", true).apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+        }
+        Stopwatch.command(this, cmd);
     }
 
     private View dot(View view, int color) {
