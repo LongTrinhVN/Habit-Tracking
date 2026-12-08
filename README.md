@@ -26,7 +26,7 @@ Update over the existing app. Do not uninstall it: that deletes the data on the 
 - Several tracks, each with its own colour; each widget shows one chosen track
 - Widget: last 4 weeks, tick today, this month's count, resizable, adjustable background colour and opacity (widget setup, or app menu > Appearance). It refreshes at midnight and whenever the app is opened, and the tick button turns light grey once today is done
 - Google Calendar, both ways (from 1.6): the app reads and writes the phone's calendar storage, which Android syncs with your Google account, so there is no separate sign-in. Long-press a day > Add event (title, notes, start and end time or all day, reminder, 30 minutes before by default). Days with events show thin bars in the events' colours; tap such a day to see its events, edit them, delete them (a list with All on top) or tick the day. Events added in Google Calendar show up in the app. Check-ins stay in the app only.
-- Weather (from 1.6): temperature, rain chance for the next 3 hours and the place name, from Open-Meteo, in the app and on the widget. The place is the approximate system location, or a city you pick (app menu > Calendar and weather). The load button at the top of the app asks Android to sync the calendar, reloads the weather and redraws the widgets.
+- Weather (from 1.6, source changed in 1.6.1): temperature and the place name, from Visual Crossing, in the app and on the widget. The widget shows the rain chance for the next whole hour with that hour in brackets, for example "Rain 13% (17h)". The app shows the rain chance for this hour and the next six. It needs a free Visual Crossing key (no card): sign up at visualcrossing.com, copy the key from Account and paste it in the app menu > Calendar and weather (or long-press the weather). The key stays on the phone and is not in the repository. The place is the approximate system location, or a city you pick. The load button at the top of the app asks Android to sync the calendar, reloads the weather and redraws the widgets.
 - Wide widget (from 1.6): stretched to about 300 dp or more, the widget adds a column on the right with the weather and today's events as coloured cards; made narrower it looks as before. Day numbers are shown in the squares. Tap the right column to reload at once. It refreshes in the background every 15, 30 (default), 60 or 120 minutes, only with a network
 - Short vibration when you tick (app and widget), none when you untick
 - Swipe the calendar (month) and month chart (year); calendar back-fill, month and year bar charts, optional weekly goal (off by default)
@@ -54,7 +54,7 @@ Version: the number in the `VERSION` file is the release name. A big update rais
 | `Haptics.java` | Vibration on tick |
 | `DriveSync.java` | Backup to the chosen file |
 | `Cal.java` | Google Calendar through the phone's calendar storage |
-| `Weather.java` | Open-Meteo weather, location and city search |
+| `Weather.java` | Visual Crossing weather, location, and city search (Open-Meteo geocoding only for the city search) |
 | `RefreshJob.java` | Background refresh of weather and widgets |
 | `MainActivity.java` | App screens |
 | `BarChart.java` | Charts |
@@ -76,6 +76,7 @@ Version: the number in the `VERSION` file is the release name. A big update rais
 
 - Calendar events: repeating events and events that span several days can be seen and deleted in the app but are edited in Google Calendar. Calendars that are hidden in the Google Calendar app are not shown. Sync with Google is done by Android; the load button only asks for it.
 - The colour of an event added in the app is one of the account's own event colours, chosen in turn; if the phone refuses the colour the event is saved without it.
+- Weather source: Visual Crossing's hourly rain chance looked coarse in time on one check (the same percent repeated over several hours), and it is not known whether an hour's value covers that hour or the one before. In one comparison it matched the sky and other apps better than Open-Meteo, which is only one sample; compare it with the real weather. The free plan allows 1,000 records a day, and one reload of the weather counts as one record. The terms ask apps to show "Weather data provided by Visual Crossing Weather" with a link: it is shown in the app, not on the widget.
 - Weather: needs the network. The background refresh is approximate: Android may shift it to save battery, and 15 minutes is its shortest interval. Without "allow all the time" location, the widget uses the last place the system knew. The place name uses Android's own geocoder, which some phones do not have.
 - Android 11 and later cannot grant "allow all the time" from a dialog: the app opens the settings page for it.
 

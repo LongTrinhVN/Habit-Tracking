@@ -860,10 +860,11 @@ public class MainActivity extends Activity {
     private View weatherCard() {
         Weather.Data w = Weather.cached(s.prefs);
         boolean old = w.ok && Weather.stale(w);
+        LinearLayout card = column();
+        card.setBackground(round(CARD, 16));
+        card.setPadding(dp(14), dp(10), dp(14), dp(10));
         LinearLayout r = row();
-        r.setBackground(round(CARD, 16));
-        r.setPadding(dp(14), dp(10), dp(14), dp(10));
-        r.addView(text(w.ok ? Weather.icon(w.code) : "☁️", 28, TEXT, false));
+        r.addView(text(w.ok ? Weather.icon(w.icon) : "☁️", 28, TEXT, false));
         LinearLayout mid = column();
         if (w.ok) {
             LinearLayout line = row();
@@ -880,12 +881,33 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams place = weight();
         place.leftMargin = dp(12);
         r.addView(mid, place);
-        r.setOnClickListener(v -> loadAll());
-        r.setOnLongClickListener(v -> {
+        card.addView(r);
+        if (w.ok) card.addView(hourly(w), top(8));
+        TextView credit = text("Weather data provided by Visual Crossing Weather", 10, MUTED, false);
+        credit.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.visualcrossing.com/"))));
+        card.addView(credit, top(6));
+        card.setOnClickListener(v -> loadAll());
+        card.setOnLongClickListener(v -> {
             weatherSettings();
             return true;
         });
-        return r;
+        return card;
+    }
+
+    /** Rain chance for this hour and the next six: label, percent and the hour of day in each column. */
+    private View hourly(Weather.Data w) {
+        LinearLayout line = row();
+        for (int i = 0; i <= 6; i++) {
+            Weather.Hour h = Weather.at(w, i);
+            LinearLayout cell = column();
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.addView(text(i == 0 ? s.t("Now", "Giờ này") : "+" + i + "h", 11, MUTED, false));
+            boolean known = h != null && h.pop >= 0;
+            cell.addView(text(known ? h.pop + "%" : "–", 14, TEXT, known && h.pop >= 50));
+            cell.addView(text(h == null ? "" : Weather.hourOfDay(w, h) + "h", 10, MUTED, false));
+            line.addView(cell, weight());
+        }
+        return line;
     }
 
     private Button button(String label, Runnable action) {
@@ -937,6 +959,17 @@ public class MainActivity extends Activity {
             mode.check(fixed.getId());
         })));
 
+        box.addView(text(s.t("Weather source: Visual Crossing", "Nguồn thời tiết: Visual Crossing"), 14, TEXT, false), top(14));
+        EditText keyField = new EditText(this);
+        keyField.setSingleLine(true);
+        keyField.setHint(s.t("Paste your free API key", "Dán khóa API miễn phí"));
+        keyField.setText(s.prefs.getString("vc_key", ""));
+        box.addView(keyField);
+        TextView keyHelp = text(s.t("Get a free key: visualcrossing.com → sign up → Account. No card needed.",
+                "Lấy khóa miễn phí: visualcrossing.com → đăng ký → Account. Không cần thẻ."), 12, MUTED, false);
+        keyHelp.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.visualcrossing.com/sign-up"))));
+        box.addView(keyHelp);
+
         box.addView(text(s.t("Refresh in the background", "Tự cập nhật nền"), 14, TEXT, false), top(14));
         Spinner every = new Spinner(this);
         String[] labels = {s.t("Every 15 minutes (most battery)", "Mỗi 15 phút (tốn pin nhất)"), s.t("Every 30 minutes", "Mỗi 30 phút"),
@@ -956,6 +989,7 @@ public class MainActivity extends Activity {
                 .setPositiveButton("OK", (d, w) -> {
                     boolean wantFixed = mode.getCheckedRadioButtonId() == fixed.getId() && s.prefs.contains("fix_lat");
                     s.prefs.edit().putString("loc_mode", wantFixed ? "fixed" : "auto")
+                            .putString("vc_key", keyField.getText().toString().trim())
                             .putInt("refresh_min", RefreshJob.CHOICES[every.getSelectedItemPosition()]).apply();
                     GymWidget.refresh(this);
                     RefreshJob.schedule(this);

@@ -247,11 +247,11 @@ public class GymWidget extends AppWidgetProvider {
         boolean old = w.ok && Weather.stale(w);
         int main = old ? 0xFF9CA3AF : 0xFFFFFFFF;
 
-        // Line 1: icon, temperature and the rain chance for the next 3 hours.
+        // Line 1: icon, temperature and the rain chance for the next whole hour.
         if (w.ok) {
             p.setTypeface(Typeface.DEFAULT);
             p.setTextSize(15);
-            String icon = Weather.icon(w.code);
+            String icon = Weather.icon(w.icon);
             canvas.drawText(icon, 0, 15, p);
             float x = p.measureText(icon) + 4;
             p.setTypeface(Typeface.DEFAULT_BOLD);

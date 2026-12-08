@@ -18,8 +18,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDateTime;
-import java.time.LocalTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,7 +29,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Current temperature and the rain chance for the next 3 hours, from Open-Meteo (no key needed).
+ * Current temperature and the rain chance hour by hour, from Visual Crossing (the user's own free key).
  * The place comes from the approximate system location, or from a city the user picked.
  * Everything is cached in the settings so the widget and the app can draw without the network.
  */
@@ -40,11 +39,21 @@ final class Weather {
     /** Older than this and the widget greys the weather out. */
     static final long STALE = 3 * 3600_000L;
 
+    /** One hourly slot: start time (seconds since 1970), rain chance in percent (-1 unknown), rain in mm. */
+    static final class Hour {
+        long epoch;
+        int pop = -1;
+        double mm;
+    }
+
     static final class Data {
         boolean ok;
-        int temp, code, pop = -1;
+        int temp;
+        String icon = "";
         long time;
+        int tz;
         String place = "";
+        List<Hour> hours = new ArrayList<>();
     }
 
     static final class Place {
@@ -68,34 +77,64 @@ final class Weather {
 
     static Data cached(SharedPreferences p) {
         Data d = new Data();
-        d.ok = p.contains("w_time");
+        d.ok = p.contains("w_time") && p.contains("w_icon");
         if (!d.ok) return d;
         d.temp = p.getInt("w_temp", 0);
-        d.code = p.getInt("w_code", 0);
-        d.pop = p.getInt("w_pop", -1);
+        d.icon = p.getString("w_icon", "");
         d.time = p.getLong("w_time", 0);
+        d.tz = p.getInt("w_tz", 0);
         d.place = p.getString("w_place", "");
+        try {
+            JSONArray list = new JSONArray(p.getString("w_hours", "[]"));
+            for (int i = 0; i < list.length(); i++) {
+                JSONArray a = list.getJSONArray(i);
+                Hour h = new Hour();
+                h.epoch = a.getLong(0);
+                h.pop = a.getInt(1);
+                h.mm = a.getDouble(2);
+                d.hours.add(h);
+            }
+        } catch (Exception e) {
+            d.hours.clear();
+        }
         return d;
     }
 
-    static String icon(int code) {
-        if (code == 0) return "☀️";
-        if (code == 1) return "🌤️";
-        if (code == 2) return "⛅";
-        if (code == 3) return "☁️";
-        if (code == 45 || code == 48) return "🌫️";
-        if (code >= 51 && code <= 57) return "🌦️";
-        if (code >= 61 && code <= 67) return "🌧️";
-        if (code >= 71 && code <= 77) return "❄️";
-        if (code >= 80 && code <= 82) return "🌧️";
-        if (code == 85 || code == 86) return "🌨️";
-        if (code >= 95) return "⛈️";
+    /** Visual Crossing icon names mapped to an emoji. */
+    static String icon(String name) {
+        if (name == null) return "☁️";
+        if (name.startsWith("thunder")) return "⛈️";
+        if (name.startsWith("showers")) return "🌦️";
+        if (name.contains("rain") || name.contains("hail") || name.contains("sleet")) return "🌧️";
+        if (name.contains("snow")) return "❄️";
+        if (name.equals("fog")) return "🌫️";
+        if (name.equals("wind")) return "💨";
+        if (name.equals("clear-day")) return "☀️";
+        if (name.equals("clear-night")) return "🌙";
+        if (name.equals("partly-cloudy-day")) return "⛅";
+        if (name.equals("partly-cloudy-night")) return "☁️";
         return "☁️";
     }
 
+    /** The slot that contains this moment is offset 0, the next whole hour is offset 1. Null when the cache has no such slot. */
+    static Hour at(Data d, int offset) {
+        long now = System.currentTimeMillis() / 1000;
+        int current = -1;
+        for (int i = 0; i < d.hours.size(); i++) if (d.hours.get(i).epoch <= now) current = i;
+        int index = current + offset;
+        return current < 0 || index >= d.hours.size() ? null : d.hours.get(index);
+    }
+
+    /** Hour of day at the weather's location, for example 17. */
+    static int hourOfDay(Data d, Hour h) {
+        return java.time.Instant.ofEpochSecond(h.epoch).atOffset(ZoneOffset.ofTotalSeconds(d.tz)).getHour();
+    }
+
+    /** Rain chance for the next whole hour, with that hour in brackets. Empty when unknown. */
     static String popText(Store s, Data d) {
-        if (d.pop < 0) return "";
-        return s.t("Rain " + d.pop + "% (next 3h)", "Mưa " + d.pop + "% (3h tới)");
+        Hour h = at(d, 1);
+        if (h == null || h.pop < 0) return "";
+        return s.t("Rain " + h.pop + "% (" + hourOfDay(d, h) + "h)", "Mưa " + h.pop + "% (" + hourOfDay(d, h) + "h)");
     }
 
     static String placeLabel(Store s, Data d) {
@@ -116,6 +155,12 @@ final class Weather {
         String e = s.prefs.getString("w_error", "");
         if (e.equals("no_location"))
             return s.t("No location yet. Allow location, or choose a city in the menu.", "Chưa có vị trí. Hãy cho phép vị trí, hoặc chọn thành phố trong menu.");
+        if (e.equals("no_key"))
+            return s.t("Add your free Visual Crossing key in the weather settings (long-press the weather).", "Hãy dán khóa Visual Crossing miễn phí trong cài đặt thời tiết (nhấn giữ phần thời tiết).");
+        if (e.equals("bad_key"))
+            return s.t("Visual Crossing refused the key. Check it in the weather settings.", "Visual Crossing từ chối khóa. Hãy kiểm tra lại trong cài đặt thời tiết.");
+        if (e.equals("limit"))
+            return s.t("Visual Crossing daily limit reached. Try later.", "Đã hết hạn mức ngày của Visual Crossing. Thử lại sau.");
         if (e.equals("network"))
             return s.t("Couldn't reach the weather service.", "Không kết nối được dịch vụ thời tiết.");
         return "";
@@ -124,36 +169,56 @@ final class Weather {
     /** Blocking. Call only from a background thread. Returns true when fresh data was stored. */
     static boolean refresh(Context c) {
         SharedPreferences p = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
+        String key = p.getString("vc_key", "").trim();
+        if (key.isEmpty()) {
+            p.edit().putString("w_error", "no_key").apply();
+            return false;
+        }
         double[] loc = locate(c, p);
         if (loc == null) {
             p.edit().putString("w_error", "no_location").apply();
             return false;
         }
         try {
-            String url = String.format(Locale.US, "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f"
-                    + "&current=temperature_2m,weather_code&hourly=precipitation_probability&timezone=auto&forecast_days=2", loc[0], loc[1]);
+            String url = String.format(Locale.US, "https://weather.visualcrossing.com/VisualCrossingWebServices/rest/services/timeline/%.4f,%.4f"
+                            + "?unitGroup=metric&include=current,hours&elements=datetimeEpoch,temp,icon,precip,precipprob&key=%s",
+                    loc[0], loc[1], URLEncoder.encode(key, "UTF-8"));
             JSONObject root = new JSONObject(get(url));
-            JSONObject cur = root.getJSONObject("current");
-            LocalDateTime now = LocalDateTime.parse(cur.getString("time"));
-            JSONObject hourly = root.getJSONObject("hourly");
-            JSONArray times = hourly.getJSONArray("time"), chance = hourly.getJSONArray("precipitation_probability");
-            // The next three hourly slots after now; the rain chance shown is the highest of them.
-            int pop = -1, seen = 0;
-            for (int i = 0; i < times.length() && seen < 3; i++) {
-                if (!LocalDateTime.parse(times.getString(i)).isAfter(now)) continue;
-                seen++;
-                if (!chance.isNull(i)) pop = Math.max(pop, (int) Math.round(chance.getDouble(i)));
+            long now = System.currentTimeMillis() / 1000;
+            // Every hourly slot from the one containing now onwards, at most 9 of them.
+            JSONArray out = new JSONArray();
+            List<JSONObject> all = new ArrayList<>();
+            JSONArray days = root.getJSONArray("days");
+            for (int i = 0; i < days.length(); i++) {
+                JSONArray hours = days.getJSONObject(i).optJSONArray("hours");
+                if (hours == null) continue;
+                for (int j = 0; j < hours.length(); j++) all.add(hours.getJSONObject(j));
             }
+            int first = -1;
+            for (int i = 0; i < all.size(); i++) if (all.get(i).getLong("datetimeEpoch") <= now) first = i;
+            if (first < 0) throw new Exception("no hourly data");
+            for (int i = first; i < all.size() && out.length() < 9; i++) {
+                JSONObject h = all.get(i);
+                int pop = h.isNull("precipprob") ? -1 : (int) Math.round(h.optDouble("precipprob", -1));
+                out.put(new JSONArray().put(h.getLong("datetimeEpoch")).put(pop).put(h.isNull("precip") ? 0 : h.optDouble("precip", 0)));
+            }
+            JSONObject slot = all.get(first);
+            JSONObject cur = root.optJSONObject("currentConditions");
+            double temp = cur != null && !cur.isNull("temp") ? cur.getDouble("temp") : slot.getDouble("temp");
+            String icon = cur != null && !cur.isNull("icon") ? cur.getString("icon") : slot.optString("icon", "");
+            if (icon.isEmpty()) icon = "cloudy";
             String place = place(c, p, loc[0], loc[1]);
-            p.edit().putInt("w_temp", (int) Math.round(cur.getDouble("temperature_2m")))
-                    .putInt("w_code", cur.getInt("weather_code"))
-                    .putInt("w_pop", pop)
+            p.edit().putInt("w_temp", (int) Math.round(temp))
+                    .putString("w_icon", icon)
+                    .putString("w_hours", out.toString())
+                    .putInt("w_tz", (int) Math.round(root.optDouble("tzoffset", 0) * 3600))
                     .putLong("w_time", System.currentTimeMillis())
                     .putString("w_place", place)
                     .remove("w_error").apply();
             return true;
         } catch (Exception e) {
-            p.edit().putString("w_error", "network").apply();
+            String m = String.valueOf(e.getMessage());
+            p.edit().putString("w_error", m.equals("HTTP 401") ? "bad_key" : m.equals("HTTP 429") ? "limit" : "network").apply();
             return false;
         }
     }
