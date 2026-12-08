@@ -167,7 +167,7 @@ final class Cal {
         return out;
     }
 
-    /** Every Google calendar the phone knows, hidden or not synced ones too, for the list where the user ticks what to sync. */
+    /** Every Google and local calendar the phone knows, hidden or not synced ones too, for the list where the user ticks what to sync. */
     static List<Calendar> all(Context c) {
         List<Calendar> out = load(c, Calendars.CAL_ACCESS_READ, true);
         out.sort(Comparator.comparing((Calendar k) -> String.valueOf(k.account)).thenComparing(k -> !k.primary)
@@ -175,16 +175,16 @@ final class Cal {
         return out;
     }
 
-    /** Google accounts only: the phone's local calendars and other vendors' calendars are left out. */
+    /** Google accounts and the phone's own local account; other vendors' calendars are left out. */
     private static List<Calendar> load(Context c, int minAccess, boolean withHidden) {
         List<Calendar> out = new ArrayList<>();
         if (!canRead(c)) return out;
         String[] projection = {Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE,
                 Calendars.CALENDAR_COLOR, Calendars.IS_PRIMARY, Calendars.VISIBLE, Calendars.SYNC_EVENTS};
         try (Cursor q = c.getContentResolver().query(Calendars.CONTENT_URI, projection,
-                Calendars.CALENDAR_ACCESS_LEVEL + ">=? AND " + Calendars.ACCOUNT_TYPE + "=?"
+                Calendars.CALENDAR_ACCESS_LEVEL + ">=? AND (" + Calendars.ACCOUNT_TYPE + "=? OR " + Calendars.ACCOUNT_TYPE + "=?)"
                         + (withHidden ? "" : " AND " + Calendars.VISIBLE + "=1"),
-                new String[]{String.valueOf(minAccess), "com.google"}, null)) {
+                new String[]{String.valueOf(minAccess), "com.google", CalendarContract.ACCOUNT_TYPE_LOCAL}, null)) {
             while (q != null && q.moveToNext()) {
                 Calendar k = new Calendar();
                 k.id = q.getLong(0);
