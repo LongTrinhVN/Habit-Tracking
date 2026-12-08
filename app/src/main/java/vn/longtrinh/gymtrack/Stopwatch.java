@@ -138,19 +138,22 @@ final class Stopwatch {
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .setShowWhen(false)
+                .setShowWhen(run)
+                .setUsesChronometer(run)
+                .setWhen(System.currentTimeMillis() - el)
                 .setColor(color(p, PLAY, PLAY_DEFAULT))
                 .setContentIntent(PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));
-        // What a locked phone shows when it hides notification content: the same clock and buttons, so nothing is lost.
-        b.setPublicVersion(new Notification.Builder(c, CHANNEL)
+        Notification.Builder lock = new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stopwatch)
                 .setContentTitle(s.t("Stopwatch", "Đồng hồ bấm giờ"))
-                .setContentText(format(el))
-                .setStyle(new Notification.DecoratedCustomViewStyle())
-                .setCustomContentView(v)
-                .setShowWhen(false)
-                .setColor(color(p, PLAY, PLAY_DEFAULT))
-                .build());
+                .setContentText(run ? s.t("Running", "Đang chạy") : s.t("Paused ", "Tạm dừng ") + format(el))
+                .setShowWhen(run)
+                .setUsesChronometer(run)
+                .setWhen(System.currentTimeMillis() - el)
+                .setColor(color(p, PLAY, PLAY_DEFAULT));
+        lock.addAction(0, run ? s.t("Pause", "Tạm dừng") : s.t("Resume", "Chạy tiếp"), action(c, 1, "toggle"));
+        lock.addAction(0, s.t("Stop", "Dừng"), action(c, 2, "stop"));
+        b.setPublicVersion(lock.build());
         nm.notify(NOTE, b.build());
     }
 
