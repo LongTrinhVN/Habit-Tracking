@@ -964,10 +964,14 @@ public class MainActivity extends Activity {
         keyField.setHint(s.t("Paste your free API key", "Dán khóa API miễn phí"));
         keyField.setText(s.prefs.getString("vc_key", ""));
         box.addView(keyField);
-        TextView keyHelp = text(s.t("Get a free key: visualcrossing.com → sign up → Account. No card needed.",
-                "Lấy khóa miễn phí: visualcrossing.com → đăng ký → Account. Không cần thẻ."), 12, MUTED, false);
-        keyHelp.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.visualcrossing.com/sign-up"))));
-        box.addView(keyHelp);
+        LinearLayout keyLinks = row();
+        keyLinks.addView(button(s.t("Sign up", "Đăng ký"), () ->
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.visualcrossing.com/sign-up/")))), weight());
+        keyLinks.addView(button(s.t("Log in / see my key", "Đăng nhập / xem khóa"), () ->
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.visualcrossing.com/account/")))), weight());
+        box.addView(keyLinks);
+        box.addView(text(s.t("Free, no card needed. Log in, open Account, copy the key and paste it above.",
+                "Miễn phí, không cần thẻ. Đăng nhập, mở Account, copy khóa rồi dán vào ô trên."), 12, MUTED, false));
 
         box.addView(text(s.t("Refresh in the background", "Tự cập nhật nền"), 14, TEXT, false), top(14));
         Spinner every = new Spinner(this);
