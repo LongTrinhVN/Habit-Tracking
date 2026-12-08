@@ -141,6 +141,16 @@ final class Stopwatch {
                 .setShowWhen(false)
                 .setColor(color(p, PLAY, PLAY_DEFAULT))
                 .setContentIntent(PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));
+        // What a locked phone shows when it hides notification content: the same clock and buttons, so nothing is lost.
+        b.setPublicVersion(new Notification.Builder(c, CHANNEL)
+                .setSmallIcon(R.drawable.ic_stopwatch)
+                .setContentTitle(s.t("Stopwatch", "Đồng hồ bấm giờ"))
+                .setContentText(format(el))
+                .setStyle(new Notification.DecoratedCustomViewStyle())
+                .setCustomContentView(v)
+                .setShowWhen(false)
+                .setColor(color(p, PLAY, PLAY_DEFAULT))
+                .build());
         nm.notify(NOTE, b.build());
     }
 
