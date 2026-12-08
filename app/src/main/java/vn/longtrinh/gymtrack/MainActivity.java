@@ -1,7 +1,20 @@
 package vn.longtrinh.gymtrack;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.TimePickerDialog;
+import android.content.pm.PackageManager;
+import android.database.ContentObserver;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.CalendarContract;
+import android.provider.Settings;
+import android.widget.Button;
+import android.widget.ListView;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Context;
@@ -38,10 +51,12 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -58,6 +73,17 @@ public class MainActivity extends Activity {
     private YearMonth month = YearMonth.now();
     private int chartYear = LocalDate.now().getYear();
     private ScrollView scroll;
+    private static final int REQ_PERMS = 10, REQ_BG = 11;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final Runnable redraw = this::changed;
+    // Redraws when Google Calendar changes the phone's calendar, so events added elsewhere show up while the app is open.
+    private final ContentObserver calendarWatcher = new ContentObserver(new Handler(Looper.getMainLooper())) {
+        @Override
+        public void onChange(boolean self) {
+            ui.removeCallbacks(redraw);
+            ui.postDelayed(redraw, 800);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle state) {
@@ -86,7 +112,97 @@ public class MainActivity extends Activity {
         super.onResume();
         // Opening the app also refreshes the widgets and the midnight refresh, in case Android skipped them.
         GymWidget.refresh(this);
+        askPermissionsOnce();
+        watchCalendar();
         render();
+        refreshIfOld();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        ui.removeCallbacks(redraw);
+        getContentResolver().unregisterContentObserver(calendarWatcher);
+    }
+
+    private void watchCalendar() {
+        getContentResolver().unregisterContentObserver(calendarWatcher);
+        if (Cal.canRead(this)) getContentResolver().registerContentObserver(CalendarContract.Events.CONTENT_URI, true, calendarWatcher);
+    }
+
+    /** Calendar and approximate location are asked once, the first time this version opens; the menu can ask again. */
+    private void askPermissionsOnce() {
+        android.content.SharedPreferences p = getSharedPreferences("settings", MODE_PRIVATE);
+        if (p.getBoolean("perm_asked", false)) return;
+        p.edit().putBoolean("perm_asked", true).apply();
+        List<String> need = new ArrayList<>();
+        for (String perm : new String[]{Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR, Manifest.permission.ACCESS_COARSE_LOCATION}) {
+            if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) need.add(perm);
+        }
+        if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), REQ_PERMS);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        s = new Store(this);
+        watchCalendar();
+        // Location is allowed only while using the app: explain once how to allow it all the time.
+        if (code == REQ_PERMS && Weather.hasLocation(this) && !Weather.hasBackground(this) && !s.prefs.getBoolean("bg_explained", false)) {
+            explainBackground();
+        }
+        loadWeather(false);
+        changed();
+    }
+
+    private void explainBackground() {
+        s.prefs.edit().putBoolean("bg_explained", true).apply();
+        new AlertDialog.Builder(this)
+                .setMessage(s.t("So the widget shows the weather where you are after you travel, allow location "All the time" on the next screen. Approximate location is enough.",
+                        "Để widget hiện đúng thời tiết nơi bạn đến sau khi di chuyển, hãy cho phép vị trí "Luôn luôn" ở màn hình tiếp theo. Vị trí xấp xỉ là đủ."))
+                .setPositiveButton(s.t("Open settings", "Mở cài đặt"), (d, w) -> openLocationSettings())
+                .setNegativeButton(s.t("Not now", "Để sau"), null)
+                .show();
+    }
+
+    private void openLocationSettings() {
+        if (Build.VERSION.SDK_INT == 29) {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, REQ_BG);
+        } else {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+        }
+    }
+
+    /** Reloads the weather in the background and redraws; quiet unless asked to report. */
+    private void loadWeather(boolean report) {
+        Context app = getApplicationContext();
+        Weather.EXEC.execute(() -> {
+            boolean ok = Weather.refresh(app);
+            runOnUiThread(() -> {
+                GymWidget.updateAll(app);
+                render();
+                if (report) {
+                    Store st = new Store(app);
+                    Toast.makeText(app, ok ? st.t("Updated", "Đã cập nhật") : Weather.error(st), Toast.LENGTH_LONG).show();
+                }
+            });
+        });
+    }
+
+    /** Opening the app refreshes weather that is older than 20 minutes. */
+    private void refreshIfOld() {
+        android.content.SharedPreferences p = getSharedPreferences("settings", MODE_PRIVATE);
+        Weather.Data d = Weather.cached(p);
+        boolean old = !d.ok || System.currentTimeMillis() - d.time > 20 * 60_000L;
+        if (old && (Weather.hasLocation(this) || Weather.fixed(p) || p.contains("last_lat"))) loadWeather(false);
+    }
+
+    /** The load button: asks Android to sync the calendar, reloads the weather and redraws app and widgets. */
+    private void loadAll() {
+        Toast.makeText(this, s.t("Updating…", "Đang cập nhật…"), Toast.LENGTH_SHORT).show();
+        Context app = getApplicationContext();
+        Weather.EXEC.execute(() -> Cal.requestSync(app));
+        loadWeather(true);
     }
 
     private void changed() {
@@ -189,8 +305,12 @@ public class MainActivity extends Activity {
 
         LinearLayout header = row();
         header.addView(text("Gym Track", 22, TEXT, true), weight());
+        LinearLayout.LayoutParams loadGap = new LinearLayout.LayoutParams(-2, -2);
+        loadGap.rightMargin = dp(8);
+        header.addView(pill("↻", CARD, TEXT, this::loadAll), loadGap);
         header.addView(pill("⋮", CARD, TEXT, this::menu));
         box.addView(header);
+        box.addView(weatherCard(), top(12));
 
         LinearLayout chips = row();
         for (JSONObject item : habits) {
@@ -234,7 +354,8 @@ public class MainActivity extends Activity {
         show(null, new String[]{vi ? "English" : "Tiếng Việt", s.t("Appearance", "Giao diện"),
                         s.t("Lunar calendar: ", "Lịch âm: ") + (lunar ? s.t("on", "bật") : s.t("off", "tắt")),
                         s.t("Home screen shortcut", "Lối tắt ra màn hình chính"),
-                        s.t("Drive backup", "Sao lưu Drive")},
+                        s.t("Drive backup", "Sao lưu Drive"),
+                        s.t("Calendar and weather", "Lịch và thời tiết")},
                 () -> {
                     s.prefs.edit().putString("lang", vi ? "en" : "vi").apply();
                     s.settingsChanged();
@@ -247,7 +368,8 @@ public class MainActivity extends Activity {
                     render();
                 },
                 this::shortcutDialog,
-                this::backupDialog);
+                this::backupDialog,
+                this::weatherSettings);
     }
 
     /** Adds a home screen icon with a name typed by the user; the app's own name stays the same. */
@@ -448,18 +570,441 @@ public class MainActivity extends Activity {
 
     private void dayMenu(String id, LocalDate d) {
         LocalDate end = s.expiry(id);
-        // With an end date set the only choice is to remove it; to move it, remove it and set a new one.
+        List<String> names = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        names.add(s.t("Add event", "Thêm sự kiện"));
+        actions.add(() -> eventDialog(d, null));
+        // With an end date set the only end-date choice is to remove it; to move it, remove it and set a new one.
         if (end != null) {
-            show(d.format(DATE), new String[]{s.t("Remove end date (", "Xoá ngày hết hạn (") + end.format(DATE) + ")"}, () -> {
+            names.add(s.t("Remove end date (", "Xoá ngày hết hạn (") + end.format(DATE) + ")");
+            actions.add(() -> {
                 s.setExpiry(id, null);
                 changed();
             });
         } else {
-            show(d.format(DATE), new String[]{s.t("Set membership end date here", "Đặt ngày hết membership ở đây")}, () -> {
+            names.add(s.t("Set membership end date here", "Đặt ngày hết membership ở đây"));
+            actions.add(() -> {
                 s.setExpiry(id, d);
                 changed();
             });
         }
+        show(d.format(DATE), names.toArray(new String[0]), actions.toArray(new Runnable[0]));
+    }
+
+    /** Events of one day; from here the day can also be ticked, and events edited or deleted. */
+    private void dayDialog(String id, LocalDate d, List<Cal.Event> events) {
+        LinearLayout box = column();
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        AlertDialog[] dialog = new AlertDialog[1];
+        for (Cal.Event e : events) {
+            LinearLayout item = row();
+            item.setPadding(0, dp(6), 0, dp(6));
+            View bar = new View(this);
+            bar.setBackground(round(e.color, 2));
+            item.addView(bar, new LinearLayout.LayoutParams(dp(5), dp(38)));
+            LinearLayout lines = column();
+            lines.addView(text(Cal.time(s, e), 12, MUTED, true));
+            lines.addView(text(e.title, 16, TEXT, false));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.leftMargin = dp(10);
+            item.addView(lines, lp);
+            item.setOnClickListener(v -> {
+                dialog[0].dismiss();
+                editEvent(e, d);
+            });
+            box.addView(item);
+        }
+        ScrollView scrollBox = new ScrollView(this);
+        scrollBox.addView(box);
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(d.format(DATE))
+                .setView(scrollBox)
+                .setPositiveButton(s.t("Add event", "Thêm sự kiện"), (x, w) -> eventDialog(d, null))
+                .setNegativeButton(s.t("Delete…", "Xoá…"), (x, w) -> deleteDialog(events));
+        if (!d.isAfter(LocalDate.now())) {
+            boolean ticked = s.days(id).contains(d);
+            b.setNeutralButton(ticked ? s.t("Untick day", "Bỏ tick") : s.t("Tick day", "Tick ngày"), (x, w) -> {
+                if (s.toggle(id, d)) Haptics.tick(this, false);
+                changed();
+            });
+        }
+        dialog[0] = b.show();
+    }
+
+    private void editEvent(Cal.Event e, LocalDate d) {
+        if (e.multiDay() || Cal.detail(this, e.id).recurring) {
+            Toast.makeText(this, s.t("Repeating or multi-day events are edited in Google Calendar.",
+                    "Sự kiện lặp lại hoặc nhiều ngày thì sửa trong Google Calendar."), Toast.LENGTH_LONG).show();
+            return;
+        }
+        eventDialog(d, e);
+    }
+
+    private static final int[] TIMED_ALERTS = {-1, 10, 30, 60, 1440};
+    // For all-day events the alert counts back from midnight: 360 is 6 PM the day before, 900 is 9 AM the day before.
+    private static final int[] ALLDAY_ALERTS = {-1, 360, 900};
+
+    private String alertLabel(int minutes, boolean allDay) {
+        if (minutes < 0) return s.t("No reminder", "Không nhắc");
+        if (allDay) {
+            if (minutes == 360) return s.t("Day before, 6:00 PM", "Hôm trước, 18:00");
+            if (minutes == 900) return s.t("Day before, 9:00 AM", "Hôm trước, 9:00");
+        } else {
+            if (minutes == 1440) return s.t("1 day before", "Trước 1 ngày");
+            if (minutes == 60) return s.t("1 hour before", "Trước 1 giờ");
+            if (minutes < 60) return s.t(minutes + " minutes before", "Trước " + minutes + " phút");
+        }
+        return s.t(minutes + " minutes before (current)", "Trước " + minutes + " phút (hiện tại)");
+    }
+
+    /** Fills the reminder choices for timed or all-day events and selects the given value. */
+    private void fillAlerts(Spinner spinner, List<Integer> values, boolean allDay, int select) {
+        values.clear();
+        for (int m : allDay ? ALLDAY_ALERTS : TIMED_ALERTS) values.add(m);
+        // Keep an existing reminder that is not one of the standard choices, so editing does not drop it.
+        if (!values.contains(select)) values.add(select);
+        List<String> labels = new ArrayList<>();
+        for (int m : values) labels.add(alertLabel(m, allDay));
+        spinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels));
+        spinner.setSelection(values.indexOf(select));
+    }
+
+    private void eventDialog(LocalDate day, Cal.Event edit) {
+        if (!Cal.canWrite(this)) {
+            Toast.makeText(this, s.t("Allow calendar access, then try again.", "Hãy cho phép quyền lịch rồi thử lại."), Toast.LENGTH_LONG).show();
+            requestPermissions(new String[]{Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR}, REQ_PERMS);
+            return;
+        }
+        List<Cal.Calendar> calendars = Cal.calendars(this);
+        if (calendars.isEmpty()) {
+            Toast.makeText(this, s.t("No calendar to add events to. Add a Google account and turn on calendar sync.",
+                    "Chưa có lịch để thêm sự kiện. Hãy thêm tài khoản Google và bật đồng bộ lịch."), Toast.LENGTH_LONG).show();
+            return;
+        }
+        Cal.Detail old = edit == null ? new Cal.Detail() : Cal.detail(this, edit.id);
+
+        LinearLayout box = column();
+        box.setPadding(dp(24), dp(12), dp(24), dp(4));
+        EditText title = new EditText(this);
+        title.setHint(s.t("Title", "Tiêu đề"));
+        title.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        EditText notes = new EditText(this);
+        notes.setHint(s.t("Notes", "Ghi chú"));
+        notes.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        notes.setMinLines(2);
+        Switch allDay = new Switch(this);
+        allDay.setText(s.t("All day", "Cả ngày"));
+        LocalTime[] start = {LocalTime.of(9, 0)}, end = {LocalTime.of(10, 0)};
+        if (edit != null) {
+            title.setText(edit.title);
+            notes.setText(old.notes);
+            allDay.setChecked(edit.allDay);
+            if (!edit.allDay) {
+                java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+                start[0] = java.time.Instant.ofEpochMilli(edit.begin).atZone(zone).toLocalTime().withSecond(0).withNano(0);
+                end[0] = java.time.Instant.ofEpochMilli(edit.end).atZone(zone).toLocalTime().withSecond(0).withNano(0);
+            }
+        }
+        Button startButton = new Button(this), endButton = new Button(this);
+        Runnable labels = () -> {
+            startButton.setText(s.t("Start ", "Bắt đầu ") + Cal.fmt(start[0]));
+            endButton.setText(s.t("End ", "Kết thúc ") + Cal.fmt(end[0]));
+        };
+        labels.run();
+        startButton.setOnClickListener(v -> new TimePickerDialog(this, (view, hour, minute) -> {
+            start[0] = LocalTime.of(hour, minute);
+            labels.run();
+        }, start[0].getHour(), start[0].getMinute(), true).show());
+        endButton.setOnClickListener(v -> new TimePickerDialog(this, (view, hour, minute) -> {
+            end[0] = LocalTime.of(hour, minute);
+            labels.run();
+        }, end[0].getHour(), end[0].getMinute(), true).show());
+        LinearLayout times = row();
+        times.addView(startButton, weight());
+        times.addView(endButton, weight());
+        times.setVisibility(allDay.isChecked() ? View.GONE : View.VISIBLE);
+
+        Spinner alert = new Spinner(this);
+        List<Integer> alertValues = new ArrayList<>();
+        int timedDefault = s.prefs.getInt("ev_reminder", 30);
+        int firstChoice = edit == null ? (allDay.isChecked() ? 360 : timedDefault) : old.reminder;
+        fillAlerts(alert, alertValues, allDay.isChecked(), firstChoice);
+        allDay.setOnCheckedChangeListener((view, on) -> {
+            times.setVisibility(on ? View.GONE : View.VISIBLE);
+            int current = alertValues.get(alert.getSelectedItemPosition());
+            fillAlerts(alert, alertValues, on, current < 0 ? -1 : on ? 360 : timedDefault);
+        });
+
+        Spinner calendar = new Spinner(this);
+        if (edit == null) {
+            List<String> names = new ArrayList<>();
+            int pick = 0;
+            long remembered = s.prefs.getLong("ev_cal", -1);
+            for (int i = 0; i < calendars.size(); i++) {
+                names.add(calendars.get(i).label());
+                if (calendars.get(i).id == remembered) pick = i;
+            }
+            calendar.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
+            calendar.setSelection(pick);
+        }
+        box.addView(title);
+        box.addView(notes);
+        box.addView(allDay, top(8));
+        box.addView(times, top(4));
+        box.addView(alert, top(8));
+        if (edit == null) box.addView(calendar, top(8));
+        ScrollView scrollBox = new ScrollView(this);
+        scrollBox.addView(box);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle((edit == null ? s.t("New event", "Sự kiện mới") : s.t("Edit event", "Sửa sự kiện")) + " · " + day.format(DATE))
+                .setView(scrollBox)
+                .setPositiveButton(s.t("Save", "Lưu"), null)
+                .setNegativeButton(s.t("Cancel", "Huỷ"), null)
+                .create();
+        dialog.show();
+        // Set here so that a mistake keeps the dialog open.
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String name = title.getText().toString().trim();
+            if (name.isEmpty()) {
+                title.setError(s.t("Enter a title", "Nhập tiêu đề"));
+                return;
+            }
+            boolean whole = allDay.isChecked();
+            if (!whole && !end[0].isAfter(start[0])) {
+                Toast.makeText(this, s.t("The end must be after the start.", "Giờ kết thúc phải sau giờ bắt đầu."), Toast.LENGTH_LONG).show();
+                return;
+            }
+            int minutes = alertValues.get(alert.getSelectedItemPosition());
+            try {
+                if (edit == null) {
+                    Cal.Calendar target = calendars.get(calendar.getSelectedItemPosition());
+                    if (Cal.insert(this, target, name, notes.getText().toString(), day, whole, start[0], end[0], minutes) < 0) {
+                        throw new IllegalStateException("not saved");
+                    }
+                    android.content.SharedPreferences.Editor remember = s.prefs.edit().putLong("ev_cal", target.id);
+                    if (!whole) remember.putInt("ev_reminder", minutes);
+                    remember.apply();
+                } else {
+                    Cal.update(this, edit, name, notes.getText().toString(), whole, start[0], end[0], minutes);
+                }
+            } catch (Exception ex) {
+                Toast.makeText(this, s.t("Couldn't save the event: ", "Không lưu được sự kiện: ") + ex.getMessage(), Toast.LENGTH_LONG).show();
+                return;
+            }
+            dialog.dismiss();
+            Context app = getApplicationContext();
+            Weather.EXEC.execute(() -> Cal.requestSync(app));
+            changed();
+        });
+    }
+
+    /** One event is confirmed directly; several give a list with "All" on top to tick what to delete. */
+    private void deleteDialog(List<Cal.Event> events) {
+        if (events.size() == 1) {
+            deleteConfirm(events);
+            return;
+        }
+        int n = events.size();
+        String[] names = new String[n + 1];
+        names[0] = s.t("All", "Tất cả");
+        for (int i = 0; i < n; i++) names[i + 1] = Cal.time(s, events.get(i)) + "  " + events.get(i).title;
+        boolean[] checked = new boolean[n + 1];
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(s.t("Delete which events?", "Xoá sự kiện nào?"))
+                .setMultiChoiceItems(names, checked, (dlg, which, on) -> {
+                    ListView list = ((AlertDialog) dlg).getListView();
+                    if (which == 0) {
+                        for (int i = 1; i <= n; i++) {
+                            checked[i] = on;
+                            list.setItemChecked(i, on);
+                        }
+                    } else {
+                        boolean all = true;
+                        for (int i = 1; i <= n; i++) all &= checked[i];
+                        checked[0] = all;
+                        list.setItemChecked(0, all);
+                    }
+                })
+                .setPositiveButton(s.t("Delete", "Xoá"), null)
+                .setNegativeButton(s.t("Cancel", "Huỷ"), null)
+                .create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            List<Cal.Event> picked = new ArrayList<>();
+            for (int i = 0; i < n; i++) if (checked[i + 1]) picked.add(events.get(i));
+            if (picked.isEmpty()) {
+                Toast.makeText(this, s.t("Tick at least one event.", "Hãy tick ít nhất một sự kiện."), Toast.LENGTH_SHORT).show();
+                return;
+            }
+            dialog.dismiss();
+            deleteConfirm(picked);
+        });
+    }
+
+    private void deleteConfirm(List<Cal.Event> picked) {
+        boolean repeating = false;
+        for (Cal.Event e : picked) repeating |= Cal.detail(this, e.id).recurring;
+        String message = picked.size() == 1
+                ? s.t("Delete \"" + picked.get(0).title + "\"?", "Xoá \"" + picked.get(0).title + "\"?")
+                : s.t("Delete " + picked.size() + " events?", "Xoá " + picked.size() + " sự kiện?");
+        if (repeating) message += "\n" + s.t("A repeating event is deleted on every date.", "Sự kiện lặp lại sẽ bị xoá ở mọi ngày.");
+        confirm(message, () -> {
+            for (Cal.Event e : picked) Cal.delete(this, e.id);
+            Context app = getApplicationContext();
+            Weather.EXEC.execute(() -> Cal.requestSync(app));
+            changed();
+        });
+    }
+
+    private View weatherCard() {
+        Weather.Data w = Weather.cached(s.prefs);
+        boolean old = w.ok && Weather.stale(w);
+        LinearLayout r = row();
+        r.setBackground(round(CARD, 16));
+        r.setPadding(dp(14), dp(10), dp(14), dp(10));
+        r.addView(text(w.ok ? Weather.icon(w.code) : "☁️", 28, TEXT, false));
+        LinearLayout mid = column();
+        if (w.ok) {
+            LinearLayout line = row();
+            line.addView(text(w.temp + "°", 22, old ? MUTED : TEXT, true));
+            LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-2, -2);
+            gap.leftMargin = dp(10);
+            line.addView(text(Weather.popText(s, w), 13, MUTED, false), gap);
+            mid.addView(line);
+            mid.addView(text("📍 " + Weather.placeLabel(s, w) + " · " + Weather.updated(w), 12, MUTED, false));
+        } else {
+            String hint = Weather.error(s);
+            mid.addView(text(hint.isEmpty() ? s.t("Tap to load the weather", "Chạm để tải thời tiết") : hint, 13, MUTED, false));
+        }
+        LinearLayout.LayoutParams place = weight();
+        place.leftMargin = dp(12);
+        r.addView(mid, place);
+        r.setOnClickListener(v -> loadAll());
+        r.setOnLongClickListener(v -> {
+            weatherSettings();
+            return true;
+        });
+        return r;
+    }
+
+    private Button button(String label, Runnable action) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setOnClickListener(v -> action.run());
+        return b;
+    }
+
+    /** Calendar and location access, where the weather comes from, and how often it refreshes in the background. */
+    private void weatherSettings() {
+        LinearLayout box = column();
+        box.setPadding(dp(24), dp(12), dp(24), dp(4));
+
+        box.addView(text(s.t("Calendar: ", "Lịch: ") + (Cal.canWrite(this) ? s.t("allowed", "đã cho phép") : s.t("not allowed", "chưa cho phép")), 14, TEXT, false));
+        if (!Cal.canWrite(this)) {
+            box.addView(button(s.t("Allow calendar", "Cho phép lịch"), () ->
+                    requestPermissions(new String[]{Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR}, REQ_PERMS)));
+        }
+
+        String locationState = !Weather.hasLocation(this) ? s.t("not allowed", "chưa cho phép")
+                : Weather.hasBackground(this) ? s.t("allowed all the time", "cho phép luôn luôn")
+                : s.t("only while the app is open (the widget may show an old place after a trip)",
+                        "chỉ khi mở app (widget có thể hiện nơi cũ sau chuyến đi)");
+        box.addView(text(s.t("Location: ", "Vị trí: ") + locationState, 14, TEXT, false), top(14));
+        if (!Weather.hasLocation(this)) {
+            box.addView(button(s.t("Allow location", "Cho phép vị trí"), () ->
+                    requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_PERMS)));
+        } else if (!Weather.hasBackground(this)) {
+            box.addView(button(s.t("Allow all the time", "Cho phép luôn luôn"), this::openLocationSettings));
+        }
+
+        RadioGroup mode = new RadioGroup(this);
+        RadioButton auto = new RadioButton(this), fixed = new RadioButton(this);
+        auto.setId(View.generateViewId());
+        fixed.setId(View.generateViewId());
+        auto.setText(s.t("Automatic (approximate location)", "Tự động (vị trí xấp xỉ)"));
+        fixed.setText(s.t("Fixed city", "Thành phố cố định"));
+        mode.addView(auto);
+        mode.addView(fixed);
+        boolean useFixed = Weather.fixed(s.prefs);
+        mode.check(useFixed ? fixed.getId() : auto.getId());
+        box.addView(mode, top(14));
+        TextView fixedName = text(s.prefs.getString("fix_name", ""), 13, MUTED, false);
+        box.addView(fixedName);
+        box.addView(button(s.t("Search city", "Tìm thành phố"), () -> citySearch(() -> {
+            fixedName.setText(s.prefs.getString("fix_name", ""));
+            mode.check(fixed.getId());
+        })));
+
+        box.addView(text(s.t("Refresh in the background", "Tự cập nhật nền"), 14, TEXT, false), top(14));
+        Spinner every = new Spinner(this);
+        String[] labels = {s.t("Every 15 minutes (most battery)", "Mỗi 15 phút (tốn pin nhất)"), s.t("Every 30 minutes", "Mỗi 30 phút"),
+                s.t("Every hour", "Mỗi giờ"), s.t("Every 2 hours", "Mỗi 2 giờ")};
+        every.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels));
+        int now = RefreshJob.minutes(this);
+        for (int i = 0; i < RefreshJob.CHOICES.length; i++) if (RefreshJob.CHOICES[i] == now) every.setSelection(i);
+        box.addView(every);
+        box.addView(text(s.t("Android may shift the exact time to save battery. Tap the weather on the home screen to refresh at once.",
+                "Android có thể lệch giờ để tiết kiệm pin. Chạm vào phần thời tiết trên màn hình chính để làm mới ngay."), 12, MUTED, false), top(6));
+
+        ScrollView scrollBox = new ScrollView(this);
+        scrollBox.addView(box);
+        new AlertDialog.Builder(this)
+                .setTitle(s.t("Calendar and weather", "Lịch và thời tiết"))
+                .setView(scrollBox)
+                .setPositiveButton("OK", (d, w) -> {
+                    boolean wantFixed = mode.getCheckedRadioButtonId() == fixed.getId() && s.prefs.contains("fix_lat");
+                    s.prefs.edit().putString("loc_mode", wantFixed ? "fixed" : "auto")
+                            .putInt("refresh_min", RefreshJob.CHOICES[every.getSelectedItemPosition()]).apply();
+                    GymWidget.refresh(this);
+                    RefreshJob.schedule(this);
+                    loadWeather(false);
+                })
+                .setNegativeButton(s.t("Cancel", "Huỷ"), null)
+                .show();
+    }
+
+    private void citySearch(Runnable done) {
+        LinearLayout box = column();
+        box.setPadding(dp(24), dp(12), dp(24), 0);
+        EditText query = new EditText(this);
+        query.setSingleLine(true);
+        query.setHint(s.t("City name", "Tên thành phố"));
+        box.addView(query);
+        new AlertDialog.Builder(this)
+                .setTitle(s.t("Fixed city", "Thành phố cố định"))
+                .setView(box)
+                .setPositiveButton(s.t("Search", "Tìm"), (d, w) -> {
+                    String name = query.getText().toString().trim();
+                    if (name.isEmpty()) return;
+                    String language = "vi".equals(s.prefs.getString("lang", "en")) ? "vi" : "en";
+                    Weather.EXEC.execute(() -> {
+                        try {
+                            List<Weather.Place> found = Weather.search(name, language);
+                            runOnUiThread(() -> pickCity(found, done));
+                        } catch (Exception ex) {
+                            runOnUiThread(() -> Toast.makeText(this, s.t("Couldn't search. Check the connection.", "Không tìm được. Kiểm tra kết nối."), Toast.LENGTH_LONG).show());
+                        }
+                    });
+                })
+                .setNegativeButton(s.t("Cancel", "Huỷ"), null)
+                .show();
+    }
+
+    private void pickCity(List<Weather.Place> found, Runnable done) {
+        if (found.isEmpty()) {
+            Toast.makeText(this, s.t("No city found.", "Không tìm thấy thành phố."), Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] names = new String[found.size()];
+        for (int i = 0; i < names.length; i++) names[i] = found.get(i).name;
+        new AlertDialog.Builder(this).setItems(names, (d, which) -> {
+            Weather.Place place = found.get(which);
+            s.prefs.edit().putString("loc_mode", "fixed").putString("fix_lat", String.valueOf(place.lat))
+                    .putString("fix_lon", String.valueOf(place.lon)).putString("fix_name", place.name).apply();
+            done.run();
+        }).show();
     }
 
     private void detail(LinearLayout box, JSONObject h) {
@@ -552,6 +1097,12 @@ public class MainActivity extends Activity {
         calendar.addView(week, top(10));
         LocalDate expiry = s.expiry(id);
         boolean lunar = s.prefs.getBoolean("lunar", false);
+        List<Cal.Event> monthEvents = Cal.range(this, month.atDay(1), month.atEndOfMonth());
+        HashMap<LocalDate, List<Cal.Event>> byDay = new HashMap<>();
+        for (LocalDate cur = month.atDay(1); !cur.isAfter(month.atEndOfMonth()); cur = cur.plusDays(1)) {
+            List<Cal.Event> list = Cal.forDay(monthEvents, cur);
+            if (!list.isEmpty()) byDay.put(cur, list);
+        }
         int day = 2 - month.atDay(1).getDayOfWeek().getValue();
         // Always six rows, so the card keeps its height while swiping.
         for (int r = 0; r < 6; r++) {
@@ -560,6 +1111,7 @@ public class MainActivity extends Activity {
                 FrameLayout cell = new FrameLayout(this);
                 if (day >= 1 && day <= month.lengthOfMonth()) {
                     LocalDate d = month.atDay(day);
+                    final List<Cal.Event> evs = byDay.get(d);
                     boolean on = days.contains(d);
                     TextView t = text(String.valueOf(day), 14, d.isAfter(today) ? 0xFF4B5563 : TEXT, on);
                     t.setGravity(Gravity.CENTER);
@@ -577,7 +1129,7 @@ public class MainActivity extends Activity {
                         TextView l = text(Lunar.label(d), 8, on ? TEXT : d.isAfter(today) ? 0xFF4B5563 : MUTED, false);
                         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
                         lp.rightMargin = dp(4);
-                        lp.bottomMargin = dp(3);
+                        lp.bottomMargin = evs == null ? dp(3) : dp(6);
                         box.addView(l, lp);
                     }
                     if (last) {
@@ -585,9 +1137,28 @@ public class MainActivity extends Activity {
                         TextView end = text(s.t("END", "HẾT"), 7, on ? DARK : ORANGE, true);
                         box.addView(end, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
                     }
-                    if (!d.isAfter(today)) box.setOnClickListener(v -> {
-                        if (s.toggle(id, d)) Haptics.tick(this, false);
-                        changed();
+                    if (evs != null) {
+                        // Up to three thin bars at the bottom of the square, in the events' own colours.
+                        LinearLayout bars = new LinearLayout(this);
+                        for (int k = 0; k < Math.min(3, evs.size()); k++) {
+                            View bar = new View(this);
+                            bar.setBackground(round(evs.get(k).color, 2));
+                            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, dp(3), 1);
+                            if (k > 0) bp.leftMargin = dp(1);
+                            bars.addView(bar, bp);
+                        }
+                        FrameLayout.LayoutParams barPlace = new FrameLayout.LayoutParams(dp(22), dp(3), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+                        barPlace.bottomMargin = dp(1);
+                        box.addView(bars, barPlace);
+                    }
+                    // A day with events opens its list (which can also tick the day); other days tick as before.
+                    if (evs != null || !d.isAfter(today)) box.setOnClickListener(v -> {
+                        if (evs != null) {
+                            dayDialog(id, d, evs);
+                        } else {
+                            if (s.toggle(id, d)) Haptics.tick(this, false);
+                            changed();
+                        }
                     });
                     box.setOnLongClickListener(v -> {
                         dayMenu(id, d);

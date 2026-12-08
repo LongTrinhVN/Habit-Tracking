@@ -10,19 +10,26 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.text.TextPaint;
+import android.text.TextUtils;
 import android.widget.RemoteViews;
 import org.json.JSONObject;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
+import java.util.List;
 import java.util.Set;
 
 public class GymWidget extends AppWidgetProvider {
     private static final String TOGGLE = "vn.longtrinh.gymtrack.TOGGLE";
     private static final String MIDNIGHT = "vn.longtrinh.gymtrack.MIDNIGHT";
+    private static final String REFRESH = "vn.longtrinh.gymtrack.REFRESH";
+    /** Below this width (dp) the widget keeps its old look; wider, it adds the weather and events column. */
+    private static final int WIDE_DP = 300;
     private static final int GREY = 0xFF9CA3AF, GREY_TEXT = 0xFFF3F4F6, DARK = 0xFF101216;
     private static final int GREY_ALPHA = 153; // 0.6
 
@@ -40,6 +47,17 @@ public class GymWidget extends AppWidgetProvider {
             // Keep the process alive until a queued auto sync has finished.
             PendingResult pending = goAsync();
             DriveSync.QUEUE.execute(pending::finish);
+        } else if (REFRESH.equals(action)) {
+            // Tapping the weather and events column reloads the weather now.
+            PendingResult pending = goAsync();
+            Weather.EXEC.execute(() -> {
+                try {
+                    Weather.refresh(c.getApplicationContext());
+                    updateAll(c.getApplicationContext());
+                } finally {
+                    pending.finish();
+                }
+            });
         } else {
             super.onReceive(c, i);
         }
@@ -49,6 +67,7 @@ public class GymWidget extends AppWidgetProvider {
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
         for (int id : ids) update(c, m, id);
         schedule(c);
+        RefreshJob.schedule(c);
     }
 
     /** Redraws every widget and sets the next midnight refresh; used when the app is opened. */
@@ -56,16 +75,19 @@ public class GymWidget extends AppWidgetProvider {
         if (AppWidgetManager.getInstance(c).getAppWidgetIds(new ComponentName(c, GymWidget.class)).length == 0) return;
         updateAll(c);
         schedule(c);
+        RefreshJob.schedule(c);
     }
 
     @Override
     public void onEnabled(Context c) {
         schedule(c);
+        RefreshJob.schedule(c);
     }
 
     @Override
     public void onDisabled(Context c) {
         c.getSystemService(AlarmManager.class).cancel(midnightIntent(c));
+        RefreshJob.cancel(c);
     }
 
     private static PendingIntent midnightIntent(Context c) {
@@ -97,13 +119,22 @@ public class GymWidget extends AppWidgetProvider {
 
     static void update(Context c, AppWidgetManager m, int id) {
         Store s = new Store(c);
-        RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
+        Bundle o = m.getAppWidgetOptions(id);
+        int width = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
+        int height = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
+        boolean wide = width >= WIDE_DP;
+        RemoteViews v = new RemoteViews(c.getPackageName(), wide ? R.layout.widget_wide : R.layout.widget);
         String habitId = s.prefs.getString("widget_" + id, "");
         JSONObject h = s.habit(habitId);
         v.setInt(R.id.bg, "setColorFilter", s.background(s.prefs.contains("bg_" + id) ? "bg_" + id : "bg_default"));
         v.setInt(R.id.bg, "setImageAlpha", s.prefs.getInt("alpha_" + id, s.prefs.getInt("alpha_default", 55)) * 255 / 100);
         PendingIntent open = PendingIntent.getActivity(c, id, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         v.setOnClickPendingIntent(R.id.grid, open);
+        float scale = Math.min(c.getResources().getDisplayMetrics().density, 2f);
+        // Wide: the grid takes 53% of the width left after padding and a gap, the side column 47% (see widget_wide.xml).
+        int inner = (width > 0 ? width : 250) - 16;
+        int gridWidth = wide ? Math.round((inner - 8) * 0.53f) : inner;
+        int gridHeight = Math.max(24, (height > 0 ? height : 120) - 52);
         if (h == null) {
             v.setImageViewBitmap(R.id.grid, null);
             v.setInt(R.id.tickBg, "setColorFilter", 0xFF84CC16);
@@ -124,12 +155,7 @@ public class GymWidget extends AppWidgetProvider {
                 label += " · " + week + "/" + goal;
             }
             int color = Store.color(h.optString("color"));
-            Bundle o = m.getAppWidgetOptions(id);
-            int width = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
-            int height = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
-            float scale = Math.min(c.getResources().getDisplayMetrics().density, 2f);
-            v.setImageViewBitmap(R.id.grid, grid(s, days, color,
-                    Math.max(100, (width > 0 ? width : 250) - 16), Math.max(24, (height > 0 ? height : 120) - 52), scale));
+            v.setImageViewBitmap(R.id.grid, grid(s, days, color, Math.max(100, gridWidth), gridHeight, scale));
             // Once today is ticked the button goes grey; tapping it again still unticks.
             boolean done = days.contains(today);
             v.setInt(R.id.tickBg, "setColorFilter", done ? GREY : color);
@@ -139,10 +165,20 @@ public class GymWidget extends AppWidgetProvider {
             Intent toggle = new Intent(c, GymWidget.class).setAction(TOGGLE).putExtra("habit", habitId);
             v.setOnClickPendingIntent(R.id.tickBox, PendingIntent.getBroadcast(c, id, toggle, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         }
+        if (wide) {
+            LocalDate today = LocalDate.now();
+            boolean calendarOk = Cal.canRead(c);
+            List<Cal.Event> events = calendarOk ? Cal.forDay(Cal.range(c, today, today), today) : new java.util.ArrayList<>();
+            int sideWidth = Math.round((inner - 8) * 0.47f);
+            int sideHeight = Math.max(40, (height > 0 ? height : 120) - 16);
+            v.setImageViewBitmap(R.id.side, side(s, Weather.cached(s.prefs), events, calendarOk, sideWidth, sideHeight, scale));
+            v.setOnClickPendingIntent(R.id.side, PendingIntent.getBroadcast(c, id + 100_000,
+                    new Intent(c, GymWidget.class).setAction(REFRESH), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        }
         m.updateAppWidget(id, v);
     }
 
-    /** Last 4 weeks, Monday first, drawn to the widget's current size (in dp). */
+    /** Last 4 weeks, Monday first, with the day of the month in each square, drawn to the widget's size (in dp). */
     private static Bitmap grid(Store s, Set<LocalDate> days, int color, int w, int h, float scale) {
         String[] names = s.t("M,T,W,T,F,S,S", "T2,T3,T4,T5,T6,T7,CN").split(",");
         Bitmap b = Bitmap.createBitmap((int) (w * scale), (int) (h * scale), Bitmap.Config.ARGB_8888);
@@ -156,7 +192,11 @@ public class GymWidget extends AppWidgetProvider {
         LocalDate start = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(3);
         float head = h >= 60 ? 15 : 0;
         float cw = w / 7f, ch = (h - head) / 4f;
+        float number = Math.min(10f, (ch - 3) * 0.5f);
         for (int col = 0; col < 7; col++) {
+            p.setTextAlign(Paint.Align.CENTER);
+            p.setTextSize(11);
+            p.setStyle(Paint.Style.FILL);
             p.setColor(0xFFFFFFFF);
             if (head > 0) canvas.drawText(names[col], col * cw + cw / 2, 11, p);
             for (int row = 0; row < 4; row++) {
@@ -172,7 +212,139 @@ public class GymWidget extends AppWidgetProvider {
                     canvas.drawRoundRect(x, y, right, bottom, 5, 5, p);
                     p.setStyle(Paint.Style.FILL);
                 }
+                if (number >= 6.5f) {
+                    // Day of the month, white like the numbers in the app; future days are dimmer.
+                    p.setTextAlign(Paint.Align.LEFT);
+                    p.setTextSize(number);
+                    p.setColor(d.isAfter(today) ? 0x88FFFFFF : 0xFFFFFFFF);
+                    canvas.drawText(String.valueOf(d.getDayOfMonth()), x + 3, y + (bottom - y) / 2 + number * 0.36f, p);
+                    p.setTextAlign(Paint.Align.CENTER);
+                }
             }
+        }
+        return b;
+    }
+
+    /** Brightens a dark calendar colour so it stays readable on the dark widget. */
+    private static int lift(int color) {
+        float r = (color >> 16) & 255, g = (color >> 8) & 255, b = color & 255;
+        float lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f;
+        if (lum < 0.55f) {
+            float t = (0.55f - lum) / (1f - lum);
+            r += (255 - r) * t;
+            g += (255 - g) * t;
+            b += (255 - b) * t;
+        }
+        return 0xFF000000 | (int) r << 16 | (int) g << 8 | (int) b;
+    }
+
+    /** Weather and place on top, today's events below as coloured cards. Sizes in dp. */
+    private static Bitmap side(Store s, Weather.Data w, List<Cal.Event> events, boolean calendarOk, int width, int height, float scale) {
+        Bitmap b = Bitmap.createBitmap((int) (width * scale), (int) (height * scale), Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(b);
+        canvas.scale(scale, scale);
+        TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        boolean old = w.ok && Weather.stale(w);
+        int main = old ? 0xFF9CA3AF : 0xFFFFFFFF;
+
+        // Line 1: icon, temperature and the rain chance for the next 3 hours.
+        if (w.ok) {
+            p.setTypeface(Typeface.DEFAULT);
+            p.setTextSize(15);
+            String icon = Weather.icon(w.code);
+            canvas.drawText(icon, 0, 15, p);
+            float x = p.measureText(icon) + 4;
+            p.setTypeface(Typeface.DEFAULT_BOLD);
+            p.setTextSize(17);
+            p.setColor(main);
+            String temp = w.temp + "°";
+            canvas.drawText(temp, x, 15, p);
+            x += p.measureText(temp) + 6;
+            p.setTypeface(Typeface.DEFAULT);
+            p.setTextSize(11);
+            canvas.drawText(TextUtils.ellipsize(Weather.popText(s, w), p, Math.max(0, width - x), TextUtils.TruncateAt.END).toString(), x, 14, p);
+            // Line 2: place, and the time of the last update on the right.
+            p.setTextSize(10);
+            p.setColor(old ? 0xFF9CA3AF : 0xB3FFFFFF);
+            String time = Weather.updated(w);
+            float timeWidth = p.measureText(time);
+            canvas.drawText(time, width - timeWidth, 30, p);
+            p.setTextSize(11);
+            String place = "📍 " + Weather.placeLabel(s, w);
+            canvas.drawText(TextUtils.ellipsize(place, p, Math.max(0, width - timeWidth - 6), TextUtils.TruncateAt.END).toString(), 0, 30, p);
+        } else {
+            p.setTypeface(Typeface.DEFAULT_BOLD);
+            p.setTextSize(17);
+            p.setColor(0xFF9CA3AF);
+            canvas.drawText("--°", 0, 15, p);
+            p.setTypeface(Typeface.DEFAULT);
+            p.setTextSize(11);
+            String hint = Weather.error(s);
+            if (hint.isEmpty()) hint = s.t("Tap to load weather", "Chạm để tải thời tiết");
+            canvas.drawText(TextUtils.ellipsize(hint, p, Math.max(0, width - 38), TextUtils.TruncateAt.END).toString(), 36, 14, p);
+        }
+        p.setColor(0x33FFFFFF);
+        canvas.drawRect(0, 36, width, 37, p);
+
+        float top = 42, avail = height - top;
+        p.setTypeface(Typeface.DEFAULT);
+        p.setTextSize(11);
+        p.setColor(0xFF9CA3AF);
+        if (avail < 18) return b;
+        if (!calendarOk) {
+            canvas.drawText(TextUtils.ellipsize(s.t("Allow calendar in the app", "Cấp quyền lịch trong app"), p, width, TextUtils.TruncateAt.END).toString(), 0, top + 12, p);
+            return b;
+        }
+        if (events.isEmpty()) {
+            canvas.drawText(s.t("No events today", "Hôm nay không có sự kiện"), 0, top + 12, p);
+            return b;
+        }
+
+        // Two-line cards when up to 3 fit; otherwise one-line cards. More events than fit end with "+N more".
+        int total = events.size();
+        float gap = 3, twoLine = 30, oneLine = 20, more = 12;
+        int limit = Math.min(total, 3);
+        boolean two = limit * (twoLine + gap) + (total > limit ? more : 0) <= avail + gap;
+        float cardHeight = two ? twoLine : oneLine;
+        int shown = limit;
+        while (shown > 0 && shown * (cardHeight + gap) + (total > shown ? more : 0) > avail + gap) shown--;
+        float y = top;
+        RectF card = new RectF();
+        for (int i = 0; i < shown; i++) {
+            Cal.Event e = events.get(i);
+            int accent = lift(e.color);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0x73000000);
+            card.set(0, y, width, y + cardHeight);
+            canvas.drawRoundRect(card, 6, 6, p);
+            p.setColor(accent);
+            card.set(4, y + 4, 7, y + cardHeight - 4);
+            canvas.drawRoundRect(card, 1.5f, 1.5f, p);
+            String time = Cal.time(s, e);
+            p.setTypeface(Typeface.DEFAULT_BOLD);
+            p.setTextSize(10);
+            if (two) {
+                canvas.drawText(time, 12, y + 12, p);
+                p.setTypeface(Typeface.DEFAULT);
+                p.setTextSize(11.5f);
+                p.setColor(0xFFFFFFFF);
+                canvas.drawText(TextUtils.ellipsize(e.title, p, width - 16, TextUtils.TruncateAt.END).toString(), 12, y + 25, p);
+            } else {
+                canvas.drawText(time, 12, y + 14, p);
+                float x = 12 + p.measureText(time) + 5;
+                p.setTypeface(Typeface.DEFAULT);
+                p.setTextSize(11);
+                p.setColor(0xFFFFFFFF);
+                canvas.drawText(TextUtils.ellipsize(e.title, p, Math.max(0, width - x - 4), TextUtils.TruncateAt.END).toString(), x, y + 14, p);
+            }
+            y += cardHeight + gap;
+        }
+        if (total > shown) {
+            p.setTypeface(Typeface.DEFAULT);
+            p.setTextSize(10);
+            p.setColor(0xFF9CA3AF);
+            int rest = total - shown;
+            canvas.drawText(s.t("+" + rest + " more", "+" + rest + " nữa"), 2, y + 9, p);
         }
         return b;
     }
