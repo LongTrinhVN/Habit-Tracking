@@ -894,17 +894,16 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    /** Rain chance for this hour and the next six: label, percent and the hour of day in each column. */
+    /** Rain chance for this hour and the next six: the hour of day on top, the percent below. */
     private View hourly(Weather.Data w) {
         LinearLayout line = row();
         for (int i = 0; i <= 6; i++) {
             Weather.Hour h = Weather.at(w, i);
             LinearLayout cell = column();
             cell.setGravity(Gravity.CENTER_HORIZONTAL);
-            cell.addView(text(i == 0 ? s.t("Now", "Giờ này") : "+" + i + "h", 11, MUTED, false));
+            cell.addView(text(h == null ? "–" : Weather.hourOfDay(w, h) + "h", 11, MUTED, false));
             boolean known = h != null && h.pop >= 0;
             cell.addView(text(known ? h.pop + "%" : "–", 14, TEXT, known && h.pop >= 50));
-            cell.addView(text(h == null ? "" : Weather.hourOfDay(w, h) + "h", 10, MUTED, false));
             line.addView(cell, weight());
         }
         return line;
