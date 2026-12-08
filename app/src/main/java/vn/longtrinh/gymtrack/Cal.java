@@ -32,9 +32,6 @@ import java.util.Set;
  * account in both directions, so the app only reads and writes it and needs no Google sign-in of its own.
  */
 final class Cal {
-    /** Julian day number of 1970-01-01, the base that calendar days are counted from. */
-    private static final long JULIAN_EPOCH = 2440588L;
-
     static final class Calendar {
         long id;
         String name, account, type;
@@ -103,8 +100,11 @@ final class Cal {
                 e.begin = q.getLong(2);
                 e.end = q.getLong(3);
                 e.allDay = q.getInt(4) == 1;
-                e.first = LocalDate.ofEpochDay(q.getLong(5) - JULIAN_EPOCH);
-                e.last = LocalDate.ofEpochDay(q.getLong(6) - JULIAN_EPOCH);
+                // Days come from the times themselves: all-day events are whole days in UTC, and an end exactly
+                // at midnight does not count as a day of the event.
+                ZoneId zone = e.allDay ? ZoneOffset.UTC : ZoneId.systemDefault();
+                e.first = java.time.Instant.ofEpochMilli(e.begin).atZone(zone).toLocalDate();
+                e.last = java.time.Instant.ofEpochMilli(e.end > e.begin ? e.end - 1 : e.begin).atZone(zone).toLocalDate();
                 int own = extra ? q.getInt(7) : 0;
                 e.color = 0xFF000000 | (own != 0 ? own : extra ? q.getInt(8) : 0xFF3B82F6);
                 e.calendarId = extra ? q.getLong(9) : 0;
