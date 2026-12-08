@@ -108,18 +108,32 @@ public class GymWidget extends AppWidgetProvider {
 
     @Override
     public void onAppWidgetOptionsChanged(Context c, AppWidgetManager m, int id, Bundle options) {
-        update(c, m, id);
-        // While a widget is held or resized the launcher may report a passing size, which would leave a squashed
-        // picture behind; ask again once it has settled.
+        // Holding or resizing a widget makes the launcher report many passing sizes. Redrawing for each one made the
+        // widget flicker and stretch, so wait until the sizes stop changing and draw once, only if the size really changed.
+        Runnable old = SETTLE.get(id);
+        if (old != null) SETTLE_HANDLER.removeCallbacks(old);
+        PendingResult previous = SETTLE_RESULT.get(id);
+        if (previous != null) previous.finish();
         PendingResult pending = goAsync();
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+        SETTLE_RESULT.put(id, pending);
+        Runnable run = () -> {
             try {
-                update(c, m, id);
+                Bundle o = m.getAppWidgetOptions(id);
+                String size = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) + "x" + o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
+                if (!size.equals(new Store(c).prefs.getString("size_" + id, ""))) update(c, m, id);
             } finally {
+                SETTLE.remove(id);
+                SETTLE_RESULT.remove(id);
                 pending.finish();
             }
-        }, 1500);
+        };
+        SETTLE.put(id, run);
+        SETTLE_HANDLER.postDelayed(run, 800);
     }
+
+    private static final android.os.Handler SETTLE_HANDLER = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static final android.util.SparseArray<Runnable> SETTLE = new android.util.SparseArray<>();
+    private static final android.util.SparseArray<PendingResult> SETTLE_RESULT = new android.util.SparseArray<>();
 
     @Override
     public void onDeleted(Context c, int[] ids) {
@@ -138,6 +152,7 @@ public class GymWidget extends AppWidgetProvider {
         int width = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
         int height = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
         boolean wide = width >= WIDE_DP;
+        s.prefs.edit().putString("size_" + id, width + "x" + height).apply();
         RemoteViews v = new RemoteViews(c.getPackageName(), wide ? R.layout.widget_wide : R.layout.widget);
         String habitId = s.prefs.getString("widget_" + id, "");
         JSONObject h = s.habit(habitId);
