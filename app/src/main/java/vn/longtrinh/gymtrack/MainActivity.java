@@ -158,8 +158,8 @@ public class MainActivity extends Activity {
     private void explainBackground() {
         s.prefs.edit().putBoolean("bg_explained", true).apply();
         new AlertDialog.Builder(this)
-                .setMessage(s.t("So the widget shows the weather where you are after you travel, allow location "All the time" on the next screen. Approximate location is enough.",
-                        "Để widget hiện đúng thời tiết nơi bạn đến sau khi di chuyển, hãy cho phép vị trí "Luôn luôn" ở màn hình tiếp theo. Vị trí xấp xỉ là đủ."))
+                .setMessage(s.t("So the widget shows the weather where you are after you travel, allow location \"All the time\" on the next screen. Approximate location is enough.",
+                        "Để widget hiện đúng thời tiết nơi bạn đến sau khi di chuyển, hãy cho phép vị trí \"Luôn luôn\" ở màn hình tiếp theo. Vị trí xấp xỉ là đủ."))
                 .setPositiveButton(s.t("Open settings", "Mở cài đặt"), (d, w) -> openLocationSettings())
                 .setNegativeButton(s.t("Not now", "Để sau"), null)
                 .show();
