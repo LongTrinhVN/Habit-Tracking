@@ -211,10 +211,10 @@ public class GymWidget extends AppWidgetProvider {
             v.setViewVisibility(R.id.swStop, android.view.View.VISIBLE);
             v.setChronometer(R.id.swTime, SystemClock.elapsedRealtime() - Stopwatch.elapsed(p), null, running);
             v.setTextColor(R.id.swTime, running ? 0xFFF3F4F6 : GREY);
-            v.setImageViewBitmap(R.id.swPlay, running
-                    ? Stopwatch.pillButton(Stopwatch.color(p, Stopwatch.PAUSE, Stopwatch.PAUSE_DEFAULT), "pause", scale)
-                    : Stopwatch.pillButton(play, "play", scale));
-            v.setImageViewBitmap(R.id.swStop, Stopwatch.pillButton(Stopwatch.color(p, Stopwatch.STOP, Stopwatch.STOP_DEFAULT), "stop", scale));
+            v.setInt(R.id.swPlayBg, "setColorFilter", running ? Stopwatch.color(p, Stopwatch.PAUSE, Stopwatch.PAUSE_DEFAULT) : play);
+            v.setImageViewBitmap(R.id.swPlayIcon, Stopwatch.icon(running ? "pause" : "play", scale));
+            v.setInt(R.id.swStopBg, "setColorFilter", Stopwatch.color(p, Stopwatch.STOP, Stopwatch.STOP_DEFAULT));
+            v.setImageViewBitmap(R.id.swStopIcon, Stopwatch.icon("stop", scale));
         }
     }
 

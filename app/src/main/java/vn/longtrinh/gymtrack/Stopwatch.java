@@ -29,6 +29,8 @@ final class Stopwatch {
     static final int[] COLORS = {0xFF3B82F6, 0xFF22C55E, 0xFF14B8A6, 0xFFA855F7, 0xFFEC4899, 0xFFEF4444, 0xFFF59E0B, 0xFF6B7280};
     private static final String CHANNEL = "stopwatch";
     private static final int NOTE = 7001;
+    /** The stopwatch stops by itself after this long, so a forgotten one doesn't run for days. */
+    static final long MAX = 100L * 3600_000;
 
     /** Set by the open app so it redraws when a button on the widget or the notification is used. */
     static Runnable listener;
@@ -49,7 +51,8 @@ final class Stopwatch {
     /** "idle", "run" or "pause". */
     static String state(SharedPreferences p) {
         String s = p.getString("sw_state", "idle");
-        return s.equals("run") || s.equals("pause") ? s : "idle";
+        if (s.equals("run")) return System.currentTimeMillis() - p.getLong("sw_start", System.currentTimeMillis()) >= MAX ? "idle" : s;
+        return s.equals("pause") ? s : "idle";
     }
 
     static long elapsed(SharedPreferences p) {
@@ -80,6 +83,11 @@ final class Stopwatch {
     /** Redraws the notification, the widgets and the open app from the stored state. */
     static void sync(Context c) {
         Context app = c.getApplicationContext();
+        SharedPreferences p = prefs(app);
+        android.app.AlarmManager alarms = app.getSystemService(android.app.AlarmManager.class);
+        PendingIntent end = action(app, 3, "stop");
+        if (state(p).equals("run")) alarms.set(android.app.AlarmManager.RTC, p.getLong("sw_start", 0) + MAX, end);
+        else alarms.cancel(end);
         notification(app);
         GymWidget.updateAll(app);
         if (listener != null) listener.run();
@@ -144,16 +152,11 @@ final class Stopwatch {
         return b;
     }
 
-    /** Widget button: 38 x 28 dp rounded rectangle with the symbol in the middle. */
-    static Bitmap pillButton(int color, String kind, float scale) {
-        int w = Math.round(38 * scale), h = Math.round(28 * scale);
-        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(b);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(color);
-        canvas.drawRoundRect(0, 0, w, h, h / 2f, h / 2f, p);
-        canvas.translate((w - h) / 2f, 0);
-        symbol(canvas, p, kind, h / 24f);
+    /** White symbol only (28 dp square), drawn in the middle of a widget button. */
+    static Bitmap icon(String kind, float scale) {
+        int px = Math.round(28 * scale);
+        Bitmap b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+        symbol(new Canvas(b), new Paint(Paint.ANTI_ALIAS_FLAG), kind, px / 24f);
         return b;
     }
 
