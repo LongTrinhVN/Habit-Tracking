@@ -171,17 +171,22 @@ public class GymWidget extends AppWidgetProvider {
             v.setOnClickPendingIntent(R.id.tickBox, PendingIntent.getBroadcast(c, id, toggle, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         }
         if (wide) {
-            LocalDate today = LocalDate.now();
-            boolean calendarOk = Cal.canRead(c);
-            List<Cal.Event> events = calendarOk ? Cal.forDay(Cal.range(c, today, today), today) : new java.util.ArrayList<>();
             int sideWidth = Math.round((inner - 8) * 0.47f);
-            int sideHeight = Math.max(40, (height > 0 ? height : 120) - 16 - 33); // 33: the stopwatch row under the column
-            v.setImageViewBitmap(R.id.side, side(s, Weather.cached(s.prefs), events, calendarOk, sideWidth, sideHeight, scale));
+            v.setImageViewBitmap(R.id.side, side(s, Weather.cached(s.prefs), sideWidth, scale));
             v.setOnClickPendingIntent(R.id.side, PendingIntent.getBroadcast(c, id + 100_000,
                     new Intent(c, GymWidget.class).setAction(REFRESH), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+            // The events of the day: a list that scrolls when there are more than fit; a tap on it opens the app.
+            Intent list = new Intent(c, EventsService.class).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
+            list.setData(android.net.Uri.parse(list.toUri(Intent.URI_INTENT_SCHEME)));
+            v.setRemoteAdapter(R.id.events, list);
+            v.setEmptyView(R.id.events, R.id.eventsEmpty);
+            v.setTextViewText(R.id.eventsEmpty, Cal.canRead(c) ? s.t("No events today", "Hôm nay không có sự kiện") : s.t("Allow calendar in the app", "Cấp quyền lịch trong app"));
+            v.setPendingIntentTemplate(R.id.events, PendingIntent.getActivity(c, id + 300_000, new Intent(c, MainActivity.class),
+                    PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
             stopwatch(c, s, v, scale);
         }
         m.updateAppWidget(id, v);
+        if (wide) m.notifyAppWidgetViewDataChanged(id, R.id.events);
     }
 
     /** The stopwatch row at the bottom of the side column: one play button, or time with pause/continue and stop. */
@@ -266,7 +271,7 @@ public class GymWidget extends AppWidgetProvider {
     }
 
     /** Brightens a dark calendar colour so it stays readable on the dark widget. */
-    private static int lift(int color) {
+    static int lift(int color) {
         float r = (color >> 16) & 255, g = (color >> 8) & 255, b = color & 255;
         float lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f;
         if (lum < 0.55f) {
@@ -279,8 +284,8 @@ public class GymWidget extends AppWidgetProvider {
     }
 
     /** Weather and place on top, today's events below as coloured cards. Sizes in dp. */
-    private static Bitmap side(Store s, Weather.Data w, List<Cal.Event> events, boolean calendarOk, int width, int height, float scale) {
-        Bitmap b = Bitmap.createBitmap((int) (width * scale), (int) (height * scale), Bitmap.Config.ARGB_8888);
+    private static Bitmap side(Store s, Weather.Data w, int width, float scale) {
+        Bitmap b = Bitmap.createBitmap((int) (width * scale), (int) (38 * scale), Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(b);
         canvas.scale(scale, scale);
         TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -326,66 +331,6 @@ public class GymWidget extends AppWidgetProvider {
         p.setColor(0x33FFFFFF);
         canvas.drawRect(0, 36, width, 37, p);
 
-        float top = 42, avail = height - top;
-        p.setTypeface(Typeface.DEFAULT);
-        p.setTextSize(11);
-        p.setColor(0xFF9CA3AF);
-        if (avail < 18) return b;
-        if (!calendarOk) {
-            canvas.drawText(TextUtils.ellipsize(s.t("Allow calendar in the app", "Cấp quyền lịch trong app"), p, width, TextUtils.TruncateAt.END).toString(), 0, top + 12, p);
-            return b;
-        }
-        if (events.isEmpty()) {
-            canvas.drawText(s.t("No events today", "Hôm nay không có sự kiện"), 0, top + 12, p);
-            return b;
-        }
-
-        // Two-line cards when up to 3 fit; otherwise one-line cards. More events than fit end with "+N more".
-        int total = events.size();
-        float gap = 3, twoLine = 30, oneLine = 20, more = 12;
-        int limit = Math.min(total, 3);
-        boolean two = limit * (twoLine + gap) + (total > limit ? more : 0) <= avail + gap;
-        float cardHeight = two ? twoLine : oneLine;
-        int shown = limit;
-        while (shown > 0 && shown * (cardHeight + gap) + (total > shown ? more : 0) > avail + gap) shown--;
-        float y = top;
-        RectF card = new RectF();
-        for (int i = 0; i < shown; i++) {
-            Cal.Event e = events.get(i);
-            int accent = lift(e.color);
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(0x73000000);
-            card.set(0, y, width, y + cardHeight);
-            canvas.drawRoundRect(card, 6, 6, p);
-            p.setColor(accent);
-            card.set(4, y + 4, 7, y + cardHeight - 4);
-            canvas.drawRoundRect(card, 1.5f, 1.5f, p);
-            String time = Cal.time(s, e);
-            p.setTypeface(Typeface.DEFAULT_BOLD);
-            p.setTextSize(10);
-            if (two) {
-                canvas.drawText(time, 12, y + 12, p);
-                p.setTypeface(Typeface.DEFAULT);
-                p.setTextSize(11.5f);
-                p.setColor(0xFFFFFFFF);
-                canvas.drawText(TextUtils.ellipsize(e.title, p, width - 16, TextUtils.TruncateAt.END).toString(), 12, y + 25, p);
-            } else {
-                canvas.drawText(time, 12, y + 14, p);
-                float x = 12 + p.measureText(time) + 5;
-                p.setTypeface(Typeface.DEFAULT);
-                p.setTextSize(11);
-                p.setColor(0xFFFFFFFF);
-                canvas.drawText(TextUtils.ellipsize(e.title, p, Math.max(0, width - x - 4), TextUtils.TruncateAt.END).toString(), x, y + 14, p);
-            }
-            y += cardHeight + gap;
-        }
-        if (total > shown) {
-            p.setTypeface(Typeface.DEFAULT);
-            p.setTextSize(10);
-            p.setColor(0xFF9CA3AF);
-            int rest = total - shown;
-            canvas.drawText(s.t("+" + rest + " more", "+" + rest + " nữa"), 2, y + 9, p);
-        }
         return b;
     }
 }
