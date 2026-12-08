@@ -123,6 +123,12 @@ final class Stopwatch {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.notif_stopwatch);
         v.setChronometer(R.id.noteTime, SystemClock.elapsedRealtime() - el, null, run);
         v.setTextViewText(R.id.noteInfo, run ? s.t("Running", "Đang chạy") : s.t("Paused", "Tạm dừng"));
+        v.setTextViewText(R.id.noteToggleText, run ? s.t("Pause", "Tạm dừng") : s.t("Resume", "Chạy tiếp"));
+        v.setInt(R.id.noteToggleBg, "setColorFilter", run ? color(p, PAUSE, PAUSE_DEFAULT) : color(p, PLAY, PLAY_DEFAULT));
+        v.setOnClickPendingIntent(R.id.noteToggle, action(c, 1, "toggle"));
+        v.setTextViewText(R.id.noteStopText, s.t("Stop", "Dừng"));
+        v.setInt(R.id.noteStopBg, "setColorFilter", color(p, STOP, STOP_DEFAULT));
+        v.setOnClickPendingIntent(R.id.noteStop, action(c, 2, "stop"));
         Notification.Builder b = new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stopwatch)
                 .setContentTitle(s.t("Stopwatch", "Đồng hồ bấm giờ"))
@@ -135,8 +141,6 @@ final class Stopwatch {
                 .setShowWhen(false)
                 .setColor(color(p, PLAY, PLAY_DEFAULT))
                 .setContentIntent(PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));
-        b.addAction(0, run ? s.t("Pause", "Tạm dừng") : s.t("Resume", "Chạy tiếp"), action(c, 1, "toggle"));
-        b.addAction(0, s.t("Stop", "Dừng"), action(c, 2, "stop"));
         nm.notify(NOTE, b.build());
     }
 

@@ -1,4 +1,14 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
     <Chronometer android:id="@+id/noteTime" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textAppearance="@android:style/TextAppearance.Material.Notification.Title" android:textSize="30sp" />
     <TextView android:id="@+id/noteInfo" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textAppearance="@android:style/TextAppearance.Material.Notification" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="36dp" android:layout_marginTop="6dp" android:orientation="horizontal">
+        <FrameLayout android:id="@+id/noteToggle" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
+            <ImageView android:id="@+id/noteToggleBg" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/pill_big" android:scaleType="fitXY" android:importantForAccessibility="no" />
+            <TextView android:id="@+id/noteToggleText" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:singleLine="true" android:textStyle="bold" android:textSize="14sp" android:textColor="#FFFFFF" />
+        </FrameLayout>
+        <FrameLayout android:id="@+id/noteStop" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginLeft="8dp">
+            <ImageView android:id="@+id/noteStopBg" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/pill_big" android:scaleType="fitXY" android:importantForAccessibility="no" />
+            <TextView android:id="@+id/noteStopText" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:singleLine="true" android:textStyle="bold" android:textSize="14sp" android:textColor="#FFFFFF" />
+        </FrameLayout>
+    </LinearLayout>
 </LinearLayout>
