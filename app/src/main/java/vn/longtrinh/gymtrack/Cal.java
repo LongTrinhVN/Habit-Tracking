@@ -112,7 +112,7 @@ final class Cal {
                 e.first = java.time.Instant.ofEpochMilli(e.begin).atZone(zone).toLocalDate();
                 e.last = java.time.Instant.ofEpochMilli(e.end > e.begin ? e.end - 1 : e.begin).atZone(zone).toLocalDate();
                 int own = extra ? q.getInt(7) : 0;
-                e.color = 0xFF000000 | (own != 0 ? own : extra ? q.getInt(8) : 0xFF3B82F6);
+                e.color = visible(0xFF000000 | (own != 0 ? own : extra ? q.getInt(8) : 0xFF3B82F6));
                 e.calendarId = extra ? q.getLong(9) : 0;
                 out.add(e);
             }
@@ -120,6 +120,12 @@ final class Cal {
         } catch (Exception ex) {
             return false;
         }
+    }
+
+    /** Very dark colours (the phone's local calendars are often black) vanish on the dark app, so those are lightened. */
+    static int visible(int color) {
+        int r = (color >> 16) & 255, g = (color >> 8) & 255, b = color & 255;
+        return (0.299f * r + 0.587f * g + 0.114f * b) / 255f < 0.2f ? GymWidget.lift(color) : color;
     }
 
     static List<Event> forDay(List<Event> events, LocalDate day) {
@@ -191,7 +197,7 @@ final class Cal {
                 k.name = q.getString(1);
                 k.account = q.getString(2);
                 k.type = q.getString(3);
-                k.color = 0xFF000000 | q.getInt(4);
+                k.color = visible(0xFF000000 | q.getInt(4));
                 k.primary = q.getInt(5) == 1;
                 k.visible = q.getInt(6) == 1;
                 k.syncOn = q.getInt(7) == 1;
