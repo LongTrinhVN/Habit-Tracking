@@ -89,6 +89,15 @@ final class Stopwatch {
         if (state(p).equals("run")) alarms.set(android.app.AlarmManager.RTC, p.getLong("sw_start", 0) + MAX, end);
         else alarms.cancel(end);
         notification(app);
+        // While it runs a foreground service redraws the notification every second, because some lock screens
+        // show only the text of the notification and would stay on the time of the last redraw.
+        if (state(p).equals("run") && build(app) != null) {
+            try {
+                app.startForegroundService(new Intent(app, StopwatchService.class));
+            } catch (RuntimeException ignored) {
+                // Not allowed right now: the notification still has its own running clock.
+            }
+        }
         GymWidget.updateAll(app);
         if (listener != null) listener.run();
     }
@@ -106,14 +115,19 @@ final class Stopwatch {
 
     /** The ongoing notification, also shown on the lock screen. Needs the notification permission on Android 13+. */
     private static void notification(Context c) {
+        Notification n = build(c);
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (n != null) nm.notify(NOTE, n);
+        else if (state(prefs(c)).equals("idle")) nm.cancel(NOTE);
+    }
+
+    /** The notification for the current state, or null when idle or when the notification permission is missing. */
+    static Notification build(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         SharedPreferences p = prefs(c);
         String state = state(p);
-        if (state.equals("idle")) {
-            nm.cancel(NOTE);
-            return;
-        }
-        if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
+        if (state.equals("idle")) return null;
+        if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return null;
         Store s = new Store(c);
         boolean run = state.equals("run");
         long el = elapsed(p);
@@ -146,7 +160,7 @@ final class Stopwatch {
         Notification.Builder lock = new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stopwatch)
                 .setContentTitle(s.t("Stopwatch", "Đồng hồ bấm giờ"))
-                .setContentText(run ? s.t("Running", "Đang chạy") : s.t("Paused ", "Tạm dừng ") + format(el))
+                .setContentText((run ? s.t("Running ", "Đang chạy ") : s.t("Paused ", "Tạm dừng ")) + format(el))
                 .setShowWhen(run)
                 .setUsesChronometer(run)
                 .setWhen(System.currentTimeMillis() - el)
@@ -154,8 +168,17 @@ final class Stopwatch {
         lock.addAction(0, run ? s.t("Pause", "Tạm dừng") : s.t("Resume", "Chạy tiếp"), action(c, 1, "toggle"));
         lock.addAction(0, s.t("Stop", "Dừng"), action(c, 2, "stop"));
         b.setPublicVersion(lock.build());
-        nm.notify(NOTE, b.build());
+        return b.build();
     }
+
+    /** Placeholder shown for an instant if the service has to start while there is nothing to show. */
+    static Notification placeholder(Context c) {
+        NotificationChannel channel = new NotificationChannel(CHANNEL, new Store(c).t("Stopwatch", "Đồng hồ bấm giờ"), NotificationManager.IMPORTANCE_LOW);
+        c.getSystemService(NotificationManager.class).createNotificationChannel(channel);
+        return new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_stopwatch).build();
+    }
+
+    static final int NOTE_ID = NOTE;
 
     /** A round button with a white play, pause or stop symbol, drawn to a size in dp. */
     static Bitmap button(int color, String kind, int dp, float scale) {
