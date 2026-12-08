@@ -152,9 +152,7 @@ final class Stopwatch {
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .setShowWhen(run)
-                .setUsesChronometer(run)
-                .setWhen(System.currentTimeMillis() - el)
+                .setShowWhen(false)
                 .setColor(color(p, PLAY, PLAY_DEFAULT))
                 .setContentIntent(PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));
         Notification.Builder lock = new Notification.Builder(c, CHANNEL)
