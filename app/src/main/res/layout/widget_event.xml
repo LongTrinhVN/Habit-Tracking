@@ -1,6 +1,6 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/evRoot" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingBottom="3dp">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:background="@drawable/event_card" android:paddingLeft="4dp" android:paddingRight="4dp" android:paddingTop="4dp" android:paddingBottom="4dp">
-        <View android:id="@+id/evBar" android:layout_width="3dp" android:layout_height="match_parent" />
+        <FrameLayout android:id="@+id/evBar" android:layout_width="3dp" android:layout_height="match_parent" />
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginLeft="5dp" android:orientation="vertical">
             <TextView android:id="@+id/evTime" android:layout_width="match_parent" android:layout_height="wrap_content" android:singleLine="true" android:textSize="10sp" android:textStyle="bold" />
             <TextView android:id="@+id/evTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:singleLine="true" android:ellipsize="end" android:textSize="11.5sp" android:textColor="#FFFFFF" />
