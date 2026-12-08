@@ -140,8 +140,25 @@ final class Stopwatch {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setColor(color);
         canvas.drawCircle(px / 2f, px / 2f, px / 2f, p);
+        symbol(canvas, p, kind, px / 24f);
+        return b;
+    }
+
+    /** Widget button: 38 x 28 dp rounded rectangle with the symbol in the middle. */
+    static Bitmap pillButton(int color, String kind, float scale) {
+        int w = Math.round(38 * scale), h = Math.round(28 * scale);
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(b);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(color);
+        canvas.drawRoundRect(0, 0, w, h, h / 2f, h / 2f, p);
+        canvas.translate((w - h) / 2f, 0);
+        symbol(canvas, p, kind, h / 24f);
+        return b;
+    }
+
+    private static void symbol(Canvas canvas, Paint p, String kind, float u) {
         p.setColor(0xFFFFFFFF);
-        float u = px / 24f;
         if (kind.equals("play")) {
             Path t = new Path();
             t.moveTo(9.5f * u, 7 * u);
@@ -155,6 +172,5 @@ final class Stopwatch {
         } else {
             canvas.drawRoundRect(8 * u, 8 * u, 16 * u, 16 * u, 1.5f * u, 1.5f * u, p);
         }
-        return b;
     }
 }

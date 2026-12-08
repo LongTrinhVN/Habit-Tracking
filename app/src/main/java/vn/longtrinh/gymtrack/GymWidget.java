@@ -195,24 +195,26 @@ public class GymWidget extends AppWidgetProvider {
                 .setAction(Stopwatch.CMD).putExtra("cmd", "stop"), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         int play = Stopwatch.color(p, Stopwatch.PLAY, Stopwatch.PLAY_DEFAULT);
         v.setOnClickPendingIntent(R.id.swPlay, toggle);
-        v.setOnClickPendingIntent(R.id.swLabel, toggle);
+        v.setOnClickPendingIntent(R.id.swIdle, toggle);
         v.setOnClickPendingIntent(R.id.swStop, stop);
         if (state.equals("idle")) {
-            v.setTextViewText(R.id.swLabel, s.t("Stopwatch", "Bấm giờ"));
-            v.setViewVisibility(R.id.swLabel, android.view.View.VISIBLE);
+            v.setTextViewText(R.id.swLabel, "⏱ " + s.t("Stopwatch", "Bấm giờ"));
+            v.setInt(R.id.swIdleBg, "setColorFilter", play);
+            v.setViewVisibility(R.id.swIdle, android.view.View.VISIBLE);
+            v.setViewVisibility(R.id.swPlay, android.view.View.GONE);
             v.setViewVisibility(R.id.swTime, android.view.View.GONE);
             v.setViewVisibility(R.id.swStop, android.view.View.GONE);
-            v.setImageViewBitmap(R.id.swPlay, Stopwatch.button(play, "play", 28, scale));
         } else {
-            v.setViewVisibility(R.id.swLabel, android.view.View.GONE);
+            v.setViewVisibility(R.id.swIdle, android.view.View.GONE);
+            v.setViewVisibility(R.id.swPlay, android.view.View.VISIBLE);
             v.setViewVisibility(R.id.swTime, android.view.View.VISIBLE);
             v.setViewVisibility(R.id.swStop, android.view.View.VISIBLE);
             v.setChronometer(R.id.swTime, SystemClock.elapsedRealtime() - Stopwatch.elapsed(p), null, running);
             v.setTextColor(R.id.swTime, running ? 0xFFF3F4F6 : GREY);
             v.setImageViewBitmap(R.id.swPlay, running
-                    ? Stopwatch.button(Stopwatch.color(p, Stopwatch.PAUSE, Stopwatch.PAUSE_DEFAULT), "pause", 28, scale)
-                    : Stopwatch.button(play, "play", 28, scale));
-            v.setImageViewBitmap(R.id.swStop, Stopwatch.button(Stopwatch.color(p, Stopwatch.STOP, Stopwatch.STOP_DEFAULT), "stop", 28, scale));
+                    ? Stopwatch.pillButton(Stopwatch.color(p, Stopwatch.PAUSE, Stopwatch.PAUSE_DEFAULT), "pause", scale)
+                    : Stopwatch.pillButton(play, "play", scale));
+            v.setImageViewBitmap(R.id.swStop, Stopwatch.pillButton(Stopwatch.color(p, Stopwatch.STOP, Stopwatch.STOP_DEFAULT), "stop", scale));
         }
     }
 

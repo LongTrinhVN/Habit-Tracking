@@ -1198,7 +1198,7 @@ public class MainActivity extends Activity {
             cycleLabel = s.t("Total", "Tổng");
         } else {
             cycleValue = days.isEmpty() ? "0.0" : String.format(Locale.US, "%.1f", ChronoUnit.DAYS.between(days.first(), today) / 365.25);
-            cycleLabel = s.t("Years training", "Năm tập");
+            cycleLabel = s.t("Years", "Năm tập");
         }
         LinearLayout tiles = row();
         tiles.addView(tile(String.valueOf(thisMonth), s.t("This month", "Tháng này"), color, null), weight());
@@ -1225,7 +1225,7 @@ public class MainActivity extends Activity {
         tickToday.setSingleLine(true);
         tickToday.setPadding(dp(8), 0, dp(8), 0);
         LinearLayout tickRow = row();
-        tickRow.addView(tickToday, weight());
+        tickRow.addView(tickToday, new LinearLayout.LayoutParams(0, -1, 1));
         LinearLayout.LayoutParams swGap = new LinearLayout.LayoutParams(-2, -2);
         swGap.leftMargin = dp(8);
         tickRow.addView(stopwatchControls(), swGap);

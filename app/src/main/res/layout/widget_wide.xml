@@ -11,10 +11,13 @@
         <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="47" android:layout_marginLeft="8dp" android:orientation="vertical">
             <ImageView android:id="@+id/side" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:scaleType="fitXY" android:importantForAccessibility="no" />
             <LinearLayout android:id="@+id/swBox" android:layout_width="match_parent" android:layout_height="28dp" android:layout_marginTop="5dp" android:gravity="center_vertical" android:orientation="horizontal">
-                <TextView android:id="@+id/swLabel" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical" android:singleLine="true" android:textStyle="bold" android:textSize="13sp" android:textColor="#F3F4F6" />
+                <FrameLayout android:id="@+id/swIdle" android:layout_width="0dp" android:layout_height="28dp" android:layout_weight="1">
+                    <ImageView android:id="@+id/swIdleBg" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/pill" android:scaleType="fitXY" android:importantForAccessibility="no" />
+                    <TextView android:id="@+id/swLabel" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:singleLine="true" android:textStyle="bold" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="10sp" android:autoSizeMaxTextSize="13sp" android:autoSizeStepGranularity="1sp" android:textColor="#FFFFFF" />
+                </FrameLayout>
                 <Chronometer android:id="@+id/swTime" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical" android:singleLine="true" android:textStyle="bold" android:textSize="16sp" android:textColor="#F3F4F6" />
-                <ImageView android:id="@+id/swPlay" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginLeft="4dp" android:scaleType="fitXY" android:contentDescription="Stopwatch" />
-                <ImageView android:id="@+id/swStop" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginLeft="4dp" android:scaleType="fitXY" android:contentDescription="Stop" />
+                <ImageView android:id="@+id/swPlay" android:layout_width="38dp" android:layout_height="28dp" android:layout_marginLeft="4dp" android:scaleType="fitXY" android:contentDescription="Stopwatch" />
+                <ImageView android:id="@+id/swStop" android:layout_width="38dp" android:layout_height="28dp" android:layout_marginLeft="4dp" android:scaleType="fitXY" android:contentDescription="Stop" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
