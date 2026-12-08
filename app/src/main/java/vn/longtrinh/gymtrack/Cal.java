@@ -74,6 +74,9 @@ final class Cal {
     static List<Event> range(Context c, LocalDate from, LocalDate to) {
         List<Event> out = new ArrayList<>();
         if (!canRead(c)) return out;
+        Set<Long> chosen = chosen(c);
+        if (chosen != null && chosen.isEmpty()) return out;
+        String only = chosen == null ? null : Instances.CALENDAR_ID + " IN (" + join(chosen) + ")";
         Uri.Builder b = Instances.CONTENT_BY_DAY_URI.buildUpon();
         ContentUris.appendId(b, from.getLong(JulianFields.JULIAN_DAY));
         ContentUris.appendId(b, to.getLong(JulianFields.JULIAN_DAY));
@@ -81,17 +84,17 @@ final class Cal {
                 Instances.START_DAY, Instances.END_DAY, Instances.EVENT_COLOR, Instances.CALENDAR_COLOR, Instances.CALENDAR_ID};
         String[] basic = {Instances.EVENT_ID, Instances.TITLE, Instances.BEGIN, Instances.END, Instances.ALL_DAY,
                 Instances.START_DAY, Instances.END_DAY};
-        if (!read(c, b.build(), full, out)) {
+        if (!read(c, b.build(), full, only, out)) {
             out.clear();
-            read(c, b.build(), basic, out);
+            read(c, b.build(), basic, only, out);
         }
         out.sort(Comparator.comparing((Event e) -> !e.allDay).thenComparingLong(e -> e.begin));
         return out;
     }
 
-    private static boolean read(Context c, Uri uri, String[] projection, List<Event> out) {
+    private static boolean read(Context c, Uri uri, String[] projection, String selection, List<Event> out) {
         boolean extra = projection.length > 7;
-        try (Cursor q = c.getContentResolver().query(uri, projection, null, null, Instances.BEGIN + " ASC")) {
+        try (Cursor q = c.getContentResolver().query(uri, projection, selection, null, Instances.BEGIN + " ASC")) {
             if (q == null) return true;
             while (q.moveToNext()) {
                 Event e = new Event();
@@ -153,14 +156,29 @@ final class Cal {
         return d;
     }
 
-    /** Calendars that can take new events, the account's main one first. */
+    /** Calendars that can take new events (ticked ones only), the account's main one first. */
     static List<Calendar> calendars(Context c) {
+        List<Calendar> out = new ArrayList<>();
+        Set<Long> chosen = chosen(c);
+        for (Calendar k : load(c, Calendars.CAL_ACCESS_CONTRIBUTOR)) if (chosen == null || chosen.contains(k.id)) out.add(k);
+        return out;
+    }
+
+    /** Every visible calendar the phone knows, for the list where the user ticks what to sync, by account then name. */
+    static List<Calendar> all(Context c) {
+        List<Calendar> out = load(c, Calendars.CAL_ACCESS_READ);
+        out.sort(Comparator.comparing((Calendar k) -> String.valueOf(k.account)).thenComparing(k -> !k.primary)
+                .thenComparing(k -> String.valueOf(k.name)));
+        return out;
+    }
+
+    private static List<Calendar> load(Context c, int minAccess) {
         List<Calendar> out = new ArrayList<>();
         if (!canRead(c)) return out;
         String[] projection = {Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE,
                 Calendars.CALENDAR_COLOR, Calendars.IS_PRIMARY};
         try (Cursor q = c.getContentResolver().query(Calendars.CONTENT_URI, projection,
-                Calendars.CALENDAR_ACCESS_LEVEL + ">=?", new String[]{String.valueOf(Calendars.CAL_ACCESS_CONTRIBUTOR)}, null)) {
+                Calendars.CALENDAR_ACCESS_LEVEL + ">=? AND " + Calendars.VISIBLE + "=1", new String[]{String.valueOf(minAccess)}, null)) {
             while (q != null && q.moveToNext()) {
                 Calendar k = new Calendar();
                 k.id = q.getLong(0);
@@ -176,6 +194,31 @@ final class Cal {
         }
         out.sort(Comparator.comparing((Calendar k) -> !k.primary));
         return out;
+    }
+
+    /** The ticked calendar ids, or null while the user has never chosen (then every calendar counts). */
+    static Set<Long> chosen(Context c) {
+        SharedPreferences p = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
+        if (!p.contains("sync_cals")) return null;
+        Set<Long> out = new HashSet<>();
+        for (String part : p.getString("sync_cals", "").split(",")) {
+            try {
+                if (!part.trim().isEmpty()) out.add(Long.parseLong(part.trim()));
+            } catch (NumberFormatException ignored) {
+                // Skip a damaged entry.
+            }
+        }
+        return out;
+    }
+
+    static void saveChosen(Context c, Set<Long> ids) {
+        c.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("sync_cals", join(ids)).apply();
+    }
+
+    private static String join(Set<Long> ids) {
+        StringBuilder sb = new StringBuilder();
+        for (long id : ids) sb.append(sb.length() == 0 ? "" : ",").append(id);
+        return sb.toString();
     }
 
     /**

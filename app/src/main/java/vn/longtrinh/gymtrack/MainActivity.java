@@ -355,6 +355,7 @@ public class MainActivity extends Activity {
                         s.t("Lunar calendar: ", "Lịch âm: ") + (lunar ? s.t("on", "bật") : s.t("off", "tắt")),
                         s.t("Home screen shortcut", "Lối tắt ra màn hình chính"),
                         s.t("Drive backup", "Sao lưu Drive"),
+                        s.t("Synced calendars", "Lịch đồng bộ"),
                         s.t("Calendar and weather", "Lịch và thời tiết")},
                 () -> {
                     s.prefs.edit().putString("lang", vi ? "en" : "vi").apply();
@@ -369,6 +370,7 @@ public class MainActivity extends Activity {
                 },
                 this::shortcutDialog,
                 this::backupDialog,
+                this::calendarChoice,
                 this::weatherSettings);
     }
 
@@ -677,8 +679,8 @@ public class MainActivity extends Activity {
         }
         List<Cal.Calendar> calendars = Cal.calendars(this);
         if (calendars.isEmpty()) {
-            Toast.makeText(this, s.t("No calendar to add events to. Add a Google account and turn on calendar sync.",
-                    "Chưa có lịch để thêm sự kiện. Hãy thêm tài khoản Google và bật đồng bộ lịch."), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, s.t("No synced calendar to add events to. Tick one in the menu under Synced calendars, or add a Google account.",
+                    "Chưa có lịch đồng bộ để thêm sự kiện. Hãy tick một lịch trong menu mục Lịch đồng bộ, hoặc thêm tài khoản Google."), Toast.LENGTH_LONG).show();
             return;
         }
         Cal.Detail old = edit == null ? new Cal.Detail() : Cal.detail(this, edit.id);
@@ -915,6 +917,81 @@ public class MainActivity extends Activity {
         b.setAllCaps(false);
         b.setOnClickListener(v -> action.run());
         return b;
+    }
+
+    /** Which calendars of which Gmail accounts the app shows and adds events to. Unticking never deletes anything. */
+    private void calendarChoice() {
+        if (!Cal.canRead(this)) {
+            Toast.makeText(this, s.t("Allow calendar access first.", "Hãy cho phép quyền lịch trước."), Toast.LENGTH_LONG).show();
+            requestPermissions(new String[]{Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR}, REQ_PERMS);
+            return;
+        }
+        List<Cal.Calendar> list = Cal.all(this);
+        if (list.isEmpty()) {
+            Toast.makeText(this, s.t("No calendars found. Add a Google account and turn on calendar sync.",
+                    "Không thấy lịch nào. Hãy thêm tài khoản Google và bật đồng bộ lịch."), Toast.LENGTH_LONG).show();
+            return;
+        }
+        java.util.Set<Long> chosen = Cal.chosen(this);
+        LinearLayout box = column();
+        box.setPadding(dp(20), dp(12), dp(20), dp(4));
+        box.addView(text(s.t("Tick the calendars to show in the app and the widget, and to add events to. Events you add here go to Google Calendar, and events added there to a ticked calendar show up here. Unticking only hides a calendar here; nothing is deleted. A calendar added to the phone later starts unticked.",
+                "Tick các lịch muốn hiện trong app và widget, và để thêm sự kiện vào. Sự kiện thêm ở đây sẽ sang Google Calendar, và sự kiện thêm bên đó vào lịch đã tick sẽ hiện ở đây. Bỏ tick chỉ ẩn lịch trong app, không xoá gì. Lịch mới thêm vào điện thoại sau này mặc định chưa tick."), 12, MUTED, false));
+        List<android.widget.CheckBox> boxes = new ArrayList<>();
+        List<Long> ids = new ArrayList<>();
+        String account = null;
+        android.widget.CheckBox head = null;
+        List<android.widget.CheckBox> kids = null;
+        for (Cal.Calendar k : list) {
+            String owner = k.account == null ? "" : k.account;
+            if (head == null || !owner.equals(account)) {
+                account = owner;
+                final List<android.widget.CheckBox> group = new ArrayList<>();
+                final android.widget.CheckBox header = new android.widget.CheckBox(this);
+                header.setText(owner.isEmpty() ? s.t("Phone", "Điện thoại") : owner);
+                header.setTypeface(Typeface.DEFAULT_BOLD);
+                header.setOnClickListener(v -> {
+                    for (android.widget.CheckBox kid : group) kid.setChecked(header.isChecked());
+                });
+                box.addView(header, top(10));
+                head = header;
+                kids = group;
+            }
+            final android.widget.CheckBox header = head;
+            final List<android.widget.CheckBox> group = kids;
+            android.widget.CheckBox row = new android.widget.CheckBox(this);
+            android.text.SpannableString label = new android.text.SpannableString("● " + k.name);
+            label.setSpan(new android.text.style.ForegroundColorSpan(k.color), 0, 1, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            row.setText(label);
+            row.setChecked(chosen == null || chosen.contains(k.id));
+            row.setOnCheckedChangeListener((v, on) -> {
+                boolean all = true;
+                for (android.widget.CheckBox kid : group) all &= kid.isChecked();
+                header.setChecked(all);
+            });
+            group.add(row);
+            boxes.add(row);
+            ids.add(k.id);
+            LinearLayout.LayoutParams indent = new LinearLayout.LayoutParams(-1, -2);
+            indent.leftMargin = dp(28);
+            box.addView(row, indent);
+            boolean all = true;
+            for (android.widget.CheckBox kid : group) all &= kid.isChecked();
+            header.setChecked(all);
+        }
+        ScrollView scrollBox = new ScrollView(this);
+        scrollBox.addView(box);
+        new AlertDialog.Builder(this)
+                .setTitle(s.t("Synced calendars", "Lịch đồng bộ"))
+                .setView(scrollBox)
+                .setPositiveButton("OK", (d, w) -> {
+                    java.util.Set<Long> picked = new java.util.HashSet<>();
+                    for (int i = 0; i < boxes.size(); i++) if (boxes.get(i).isChecked()) picked.add(ids.get(i));
+                    Cal.saveChosen(this, picked);
+                    changed();
+                })
+                .setNegativeButton(s.t("Cancel", "Huỷ"), null)
+                .show();
     }
 
     /** Calendar and location access, where the weather comes from, and how often it refreshes in the background. */
