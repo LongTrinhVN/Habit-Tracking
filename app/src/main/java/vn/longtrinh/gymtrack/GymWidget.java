@@ -109,6 +109,16 @@ public class GymWidget extends AppWidgetProvider {
     @Override
     public void onAppWidgetOptionsChanged(Context c, AppWidgetManager m, int id, Bundle options) {
         update(c, m, id);
+        // While a widget is held or resized the launcher may report a passing size, which would leave a squashed
+        // picture behind; ask again once it has settled.
+        PendingResult pending = goAsync();
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            try {
+                update(c, m, id);
+            } finally {
+                pending.finish();
+            }
+        }, 1500);
     }
 
     @Override
