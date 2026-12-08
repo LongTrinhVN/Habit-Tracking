@@ -115,7 +115,6 @@ public class MainActivity extends Activity {
         askPermissionsOnce();
         watchCalendar();
         render();
-        refreshIfOld();
     }
 
     @Override
@@ -151,7 +150,6 @@ public class MainActivity extends Activity {
         if (code == REQ_PERMS && Weather.hasLocation(this) && !Weather.hasBackground(this) && !s.prefs.getBoolean("bg_explained", false)) {
             explainBackground();
         }
-        loadWeather(false);
         changed();
     }
 
@@ -187,14 +185,6 @@ public class MainActivity extends Activity {
                 }
             });
         });
-    }
-
-    /** Opening the app refreshes weather that is older than 20 minutes. */
-    private void refreshIfOld() {
-        android.content.SharedPreferences p = getSharedPreferences("settings", MODE_PRIVATE);
-        Weather.Data d = Weather.cached(p);
-        boolean old = !d.ok || System.currentTimeMillis() - d.time > 20 * 60_000L;
-        if (old && (Weather.hasLocation(this) || Weather.fixed(p) || p.contains("last_lat"))) loadWeather(false);
     }
 
     /** The load button: asks Android to sync the calendar, reloads the weather and redraws app and widgets. */
@@ -1068,12 +1058,15 @@ public class MainActivity extends Activity {
                 .setView(scrollBox)
                 .setPositiveButton("OK", (d, w) -> {
                     boolean wantFixed = mode.getCheckedRadioButtonId() == fixed.getId() && s.prefs.contains("fix_lat");
+                    String newKey = keyField.getText().toString().trim();
+                    // Only a new key or a new place needs a fresh load; the interval alone does not.
+                    boolean reload = !newKey.equals(s.prefs.getString("vc_key", "")) || wantFixed != Weather.fixed(s.prefs);
                     s.prefs.edit().putString("loc_mode", wantFixed ? "fixed" : "auto")
-                            .putString("vc_key", keyField.getText().toString().trim())
+                            .putString("vc_key", newKey)
                             .putInt("refresh_min", RefreshJob.CHOICES[every.getSelectedItemPosition()]).apply();
                     GymWidget.refresh(this);
                     RefreshJob.schedule(this);
-                    loadWeather(false);
+                    if (reload) loadWeather(false);
                 })
                 .setNegativeButton(s.t("Cancel", "Huỷ"), null)
                 .show();
