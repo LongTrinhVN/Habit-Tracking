@@ -193,12 +193,16 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** The load button: asks Android to sync the calendar, reloads the weather and redraws app and widgets. */
+    /** The load button: asks Android to sync the calendar, reloads the weather, saves the Drive backup if one is chosen and redraws app and widgets. */
     private void loadAll() {
         Toast.makeText(this, s.t("Updating…", "Đang cập nhật…"), Toast.LENGTH_SHORT).show();
         Context app = getApplicationContext();
         Weather.EXEC.execute(() -> Cal.requestSync(app));
         loadWeather(true);
+        if (s.prefs.contains("backup_uri")) DriveSync.QUEUE.execute(() -> {
+            if (!DriveSync.write(app)) runOnUiThread(() -> Toast.makeText(app,
+                    s.t("Drive backup failed", "Sao lưu Drive chưa được"), Toast.LENGTH_LONG).show());
+        });
     }
 
     private void changed() {
