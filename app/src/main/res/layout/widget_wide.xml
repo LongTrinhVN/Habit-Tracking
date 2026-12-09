@@ -14,18 +14,6 @@
                 <ListView android:id="@+id/events" android:layout_width="match_parent" android:layout_height="match_parent" android:divider="@null" android:dividerHeight="0dp" android:scrollbars="none" />
                 <TextView android:id="@+id/eventsEmpty" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="11sp" android:textColor="#9CA3AF" />
             </FrameLayout>
-            <!-- Stopwatch row: shown only while the stopwatch runs or is paused; it is started from the app. -->
-            <LinearLayout android:id="@+id/swBox" android:layout_width="match_parent" android:layout_height="28dp" android:layout_marginTop="5dp" android:gravity="center_vertical" android:orientation="horizontal" android:visibility="gone">
-                <Chronometer android:id="@+id/swTime" android:layout_width="wrap_content" android:layout_height="match_parent" android:gravity="center_vertical" android:singleLine="true" android:textStyle="bold" android:textSize="15sp" android:textColor="#F3F4F6" />
-                <FrameLayout android:id="@+id/swPlay" android:layout_width="0dp" android:layout_height="28dp" android:layout_weight="1" android:layout_marginLeft="4dp" android:contentDescription="Pause or resume">
-                    <ImageView android:id="@+id/swPlayBg" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/pill" android:scaleType="fitXY" android:importantForAccessibility="no" />
-                    <ImageView android:id="@+id/swPlayIcon" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="center" android:importantForAccessibility="no" />
-                </FrameLayout>
-                <FrameLayout android:id="@+id/swStop" android:layout_width="0dp" android:layout_height="28dp" android:layout_weight="1" android:layout_marginLeft="4dp" android:contentDescription="Stop">
-                    <ImageView android:id="@+id/swStopBg" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/pill" android:scaleType="fitXY" android:importantForAccessibility="no" />
-                    <ImageView android:id="@+id/swStopIcon" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="center" android:importantForAccessibility="no" />
-                </FrameLayout>
-            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>
