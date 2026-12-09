@@ -141,19 +141,6 @@ public class GymWidget extends AppWidgetProvider {
         for (int id : ids) s.prefs.edit().remove("widget_" + id).remove("alpha_" + id).remove("bg_" + id).apply();
     }
 
-    /** Redraws only the stopwatch row, with a small update of its own that does not depend on the rest of the widget. */
-    static void updateStopwatch(Context c) {
-        AppWidgetManager m = AppWidgetManager.getInstance(c);
-        Store s = new Store(c);
-        float scale = Math.min(c.getResources().getDisplayMetrics().density, 2f);
-        for (int id : m.getAppWidgetIds(new ComponentName(c, GymWidget.class))) {
-            if (m.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) < WIDE_DP) continue;
-            RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_wide);
-            stopwatch(c, s, v, scale);
-            m.partiallyUpdateAppWidget(id, v);
-        }
-    }
-
     static void updateAll(Context c) {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         for (int id : m.getAppWidgetIds(new ComponentName(c, GymWidget.class))) update(c, m, id);

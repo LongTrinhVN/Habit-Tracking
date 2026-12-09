@@ -86,11 +86,6 @@ final class Stopwatch {
         SharedPreferences p = prefs(app);
         // The widget and the open app come first, so a failure further down can never leave them showing the old state.
         try {
-            GymWidget.updateStopwatch(app);
-        } catch (RuntimeException ignored) {
-            // The full redraw below still runs.
-        }
-        try {
             GymWidget.updateAll(app);
         } catch (RuntimeException ignored) {
             // Drawn again at the next update.
