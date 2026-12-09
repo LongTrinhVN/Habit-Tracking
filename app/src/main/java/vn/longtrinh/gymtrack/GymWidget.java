@@ -209,9 +209,25 @@ public class GymWidget extends AppWidgetProvider {
             v.setTextViewText(R.id.eventsEmpty, Cal.canRead(c) ? s.t("No events today", "Hôm nay không có sự kiện") : s.t("Allow calendar in the app", "Cấp quyền lịch trong app"));
             v.setPendingIntentTemplate(R.id.events, PendingIntent.getActivity(c, id + 300_000, new Intent(c, MainActivity.class),
                     PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
-            stopwatch(c, s, v, scale);
+            try {
+                stopwatch(c, s, v, scale);
+            } catch (RuntimeException e) {
+                // Show why instead of leaving the old state on the widget.
+                v.setViewVisibility(R.id.swIdle, android.view.View.VISIBLE);
+                v.setViewVisibility(R.id.swPlay, android.view.View.GONE);
+                v.setViewVisibility(R.id.swTime, android.view.View.GONE);
+                v.setViewVisibility(R.id.swStop, android.view.View.GONE);
+                v.setTextViewText(R.id.swLabel, "! " + e.getClass().getSimpleName() + " " + e.getMessage());
+            }
         }
-        m.updateAppWidget(id, v);
+        try {
+            m.updateAppWidget(id, v);
+        } catch (RuntimeException e) {
+            RemoteViews bare = new RemoteViews(c.getPackageName(), R.layout.widget);
+            bare.setTextViewText(R.id.tick, "! " + e.getClass().getSimpleName() + " " + e.getMessage());
+            m.updateAppWidget(id, bare);
+            return;
+        }
         if (wide) m.notifyAppWidgetViewDataChanged(id, R.id.events);
     }
 
