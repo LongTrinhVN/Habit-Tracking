@@ -16,6 +16,7 @@ public class RefreshJob extends JobService {
     @Override
     public boolean onStartJob(JobParameters params) {
         Context app = getApplicationContext();
+        Weather.watchMove(app);
         Weather.EXEC.execute(() -> {
             try {
                 Weather.refresh(app);

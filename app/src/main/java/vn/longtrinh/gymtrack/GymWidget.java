@@ -71,6 +71,7 @@ public class GymWidget extends AppWidgetProvider {
     @Override
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
         for (int id : ids) update(c, m, id);
+        Weather.watchMove(c);
         schedule(c);
         RefreshJob.schedule(c);
     }

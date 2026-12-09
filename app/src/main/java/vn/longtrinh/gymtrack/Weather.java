@@ -1,7 +1,9 @@
 package vn.longtrinh.gymtrack;
 
 import android.Manifest;
+import android.content.Intent;
 import android.content.Context;
+import android.app.PendingIntent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.location.Address;
@@ -64,6 +66,34 @@ final class Weather {
     static boolean hasLocation(Context c) {
         return c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
                 || c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    static boolean hasFine(Context c) {
+        return c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** The "exact location" option: GPS when the saved place is old, and a refresh when the phone moves. */
+    static boolean exact(Context c) {
+        SharedPreferences p = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
+        return p.getBoolean("exact_loc", false) && hasFine(c) && !fixed(p);
+    }
+
+    static final float MOVE_METERS = 8000f;
+    static final long MOVE_GAP_MS = 15 * 60_000L;
+
+    /** Asks Android to call MoveReceiver when the phone has moved MOVE_METERS (network location, no GPS), or stops that. */
+    static void watchMove(Context c) {
+        LocationManager lm = c.getSystemService(LocationManager.class);
+        PendingIntent pi = PendingIntent.getBroadcast(c, 9, new Intent(c, MoveReceiver.class),
+                PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        try {
+            lm.removeUpdates(pi);
+            if (exact(c) && lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, MOVE_GAP_MS, MOVE_METERS, pi);
+            }
+        } catch (Exception ignored) {
+            // No permission or no network location right now; the timer refresh still works.
+        }
     }
 
     static boolean hasBackground(Context c) {
@@ -213,6 +243,8 @@ final class Weather {
                     .putString("w_hours", out.toString())
                     .putInt("w_tz", (int) Math.round(root.optDouble("tzoffset", 0) * 3600))
                     .putLong("w_time", System.currentTimeMillis())
+                    .putString("w_lat", String.valueOf(loc[0]))
+                    .putString("w_lon", String.valueOf(loc[1]))
                     .putString("w_place", place)
                     .remove("w_error").apply();
             return true;
@@ -241,7 +273,8 @@ final class Weather {
             }
             boolean old = best == null || System.currentTimeMillis() - best.getTime() > 2 * 3600_000L;
             if (old && Build.VERSION.SDK_INT >= 30) {
-                Location fresh = currentFix(lm);
+                Location fresh = exact(c) ? currentFix(lm, LocationManager.GPS_PROVIDER) : null;
+                if (fresh == null) fresh = currentFix(lm, LocationManager.NETWORK_PROVIDER);
                 if (fresh != null) best = fresh;
             }
         }
@@ -255,14 +288,14 @@ final class Weather {
         return null;
     }
 
-    /** A single network-based fix, only when the system has nothing recent. Gives up after 20 seconds. */
-    private static Location currentFix(LocationManager lm) {
+    /** A single fix from one provider, only when the system has nothing recent. Gives up after 20 seconds. */
+    private static Location currentFix(LocationManager lm, String provider) {
         try {
-            if (!lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) return null;
+            if (!lm.isProviderEnabled(provider)) return null;
             CountDownLatch done = new CountDownLatch(1);
             Location[] out = new Location[1];
             CancellationSignal cancel = new CancellationSignal();
-            lm.getCurrentLocation(LocationManager.NETWORK_PROVIDER, cancel, Runnable::run, l -> {
+            lm.getCurrentLocation(provider, cancel, Runnable::run, l -> {
                 out[0] = l;
                 done.countDown();
             });

@@ -76,7 +76,7 @@ public class MainActivity extends Activity {
     private YearMonth month = YearMonth.now();
     private int chartYear = LocalDate.now().getYear();
     private ScrollView scroll;
-    private static final int REQ_PERMS = 10, REQ_BG = 11, REQ_NOTIF = 12;
+    private static final int REQ_PERMS = 10, REQ_BG = 11, REQ_NOTIF = 12, REQ_FINE = 13;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable redraw = this::changed;
     // Redraws when Google Calendar changes the phone's calendar, so events added elsewhere show up while the app is open.
@@ -116,6 +116,7 @@ public class MainActivity extends Activity {
         // Opening the app also refreshes the widgets and the midnight refresh, in case Android skipped them.
         GymWidget.refresh(this);
         Stopwatch.listener = this::render;
+        Weather.watchMove(this);
         askPermissionsOnce();
         watchCalendar();
         render();
@@ -151,6 +152,13 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(code, permissions, results);
         s = new Store(this);
         if (code == REQ_NOTIF) Stopwatch.sync(this);
+        if (code == REQ_FINE) {
+            if (!Weather.hasFine(this)) {
+                s.prefs.edit().putBoolean("exact_loc", false).apply();
+                Toast.makeText(this, s.t("Exact location was not allowed, so it stays off.", "Chưa được cho phép vị trí chính xác nên vẫn tắt."), Toast.LENGTH_LONG).show();
+            }
+            Weather.watchMove(this);
+        }
         watchCalendar();
         // Location is allowed only while using the app: explain once how to allow it all the time.
         if (code == REQ_PERMS && Weather.hasLocation(this) && !Weather.hasBackground(this) && !s.prefs.getBoolean("bg_explained", false)) {
@@ -1098,6 +1106,13 @@ public class MainActivity extends Activity {
             mode.check(fixed.getId());
         })));
 
+        android.widget.CheckBox exact = new android.widget.CheckBox(this);
+        exact.setText(s.t("Exact location (GPS)", "Vị trí chính xác (GPS)"));
+        exact.setChecked(s.prefs.getBoolean("exact_loc", false));
+        box.addView(exact, top(10));
+        box.addView(text(s.t("Uses GPS when the saved place is more than 2 hours old, and refreshes the weather when you move about 8 km (at most every 15 minutes). Works with Automatic only. Uses a little more battery.",
+                "Dùng GPS khi vị trí đã lưu cũ hơn 2 giờ, và tự cập nhật thời tiết khi bạn di chuyển khoảng 8 km (tối đa 15 phút một lần). Chỉ dùng với chế độ Tự động. Tốn pin hơn một chút."), 12, MUTED, false));
+
         box.addView(text(s.t("Weather source: Visual Crossing", "Nguồn thời tiết: Visual Crossing"), 14, TEXT, false), top(14));
         EditText keyField = new EditText(this);
         keyField.setSingleLine(true);
@@ -1134,11 +1149,16 @@ public class MainActivity extends Activity {
                     String newKey = keyField.getText().toString().trim();
                     // Only a new key or a new place needs a fresh load; the interval alone does not.
                     boolean reload = !newKey.equals(s.prefs.getString("vc_key", "")) || wantFixed != Weather.fixed(s.prefs);
+                    s.prefs.edit().putBoolean("exact_loc", exact.isChecked()).apply();
+                    if (exact.isChecked() && !Weather.hasFine(this)) {
+                        requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_FINE);
+                    }
                     s.prefs.edit().putString("loc_mode", wantFixed ? "fixed" : "auto")
                             .putString("vc_key", newKey)
                             .putInt("refresh_min", RefreshJob.CHOICES[every.getSelectedItemPosition()]).apply();
                     GymWidget.refresh(this);
                     RefreshJob.schedule(this);
+                    Weather.watchMove(this);
                     if (reload) loadWeather(false);
                 })
                 .setNegativeButton(s.t("Cancel", "Huỷ"), null)
