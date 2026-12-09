@@ -71,6 +71,7 @@ public class GymWidget extends AppWidgetProvider {
 
     @Override
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
+        for (int id : ids) remember(c, id, true);
         for (int id : ids) update(c, m, id, true);
         Weather.watchMove(c);
         schedule(c);
@@ -79,7 +80,7 @@ public class GymWidget extends AppWidgetProvider {
 
     /** Redraws every widget and sets the next midnight refresh; used when the app is opened. */
     static void refresh(Context c) {
-        if (AppWidgetManager.getInstance(c).getAppWidgetIds(new ComponentName(c, GymWidget.class)).length == 0) return;
+        if (ids(c, AppWidgetManager.getInstance(c), false).isEmpty()) return;
         updateAll(c);
         schedule(c);
         RefreshJob.schedule(c);
@@ -110,6 +111,7 @@ public class GymWidget extends AppWidgetProvider {
 
     @Override
     public void onAppWidgetOptionsChanged(Context c, AppWidgetManager m, int id, Bundle options) {
+        remember(c, id, true);
         log(c, "size #" + id + " " + options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) + "x" + options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0));
         // Holding or resizing a widget makes the launcher report many passing sizes. Redrawing for each one made the
         // widget flicker and stretch, so wait until the sizes stop changing and draw once, once.
@@ -140,7 +142,10 @@ public class GymWidget extends AppWidgetProvider {
     @Override
     public void onDeleted(Context c, int[] ids) {
         Store s = new Store(c);
-        for (int id : ids) s.prefs.edit().remove("widget_" + id).remove("alpha_" + id).remove("bg_" + id).apply();
+        for (int id : ids) {
+            s.prefs.edit().remove("widget_" + id).remove("alpha_" + id).remove("bg_" + id).apply();
+            remember(c, id, false);
+        }
     }
 
     /** Last few widget events, shown in the app menu under "Widget diagnostics". */
@@ -158,9 +163,35 @@ public class GymWidget extends AppWidgetProvider {
         }
     }
 
+    /** Widget ids the launcher has handed to this app (update, size change), kept in case Android's own list comes back short. */
+    private static void remember(Context c, int id, boolean add) {
+        SharedPreferences p = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
+        java.util.LinkedHashSet<String> all = new java.util.LinkedHashSet<>();
+        for (String t : p.getString("wd_ids", "").split(",")) if (!t.isEmpty()) all.add(t);
+        if (add ? all.add(String.valueOf(id)) : all.remove(String.valueOf(id))) p.edit().putString("wd_ids", TextUtils.join(",", all)).apply();
+    }
+
+    /** Every widget to draw: Android's list plus the remembered ones. Logs when the two lists differ. */
+    private static java.util.Set<Integer> ids(Context c, AppWidgetManager m, boolean report) {
+        java.util.LinkedHashSet<Integer> all = new java.util.LinkedHashSet<>();
+        for (int id : m.getAppWidgetIds(new ComponentName(c, GymWidget.class))) all.add(id);
+        int api = all.size();
+        for (String t : c.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("wd_ids", "").split(",")) {
+            if (!t.isEmpty()) all.add(Integer.parseInt(t));
+        }
+        if (report && api != all.size()) log(c, "updateAll android lists " + api + " widgets, remembered " + all.size());
+        return all;
+    }
+
     static void updateAll(Context c) {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
-        for (int id : m.getAppWidgetIds(new ComponentName(c, GymWidget.class))) update(c, m, id);
+        for (int id : ids(c, m, true)) {
+            try {
+                update(c, m, id);
+            } catch (RuntimeException e) {
+                log(c, "update #" + id + " failed " + e.getClass().getSimpleName() + " " + e.getMessage());
+            }
+        }
     }
 
     static void update(Context c, AppWidgetManager m, int id) {
