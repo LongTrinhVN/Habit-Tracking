@@ -23,7 +23,9 @@ public class MoveReceiver extends BroadcastReceiver {
                     Double.parseDouble(p.getString("w_lon", "0")), gap);
             if (gap[0] < Weather.MOVE_METERS) return;
         }
-        p.edit().putString("last_lat", String.valueOf(l.getLatitude())).putString("last_lon", String.valueOf(l.getLongitude())).apply();
+        // Moved far enough: the refresh below takes a new GPS fix instead of trusting the network position.
+        p.edit().putString("last_lat", String.valueOf(l.getLatitude())).putString("last_lon", String.valueOf(l.getLongitude()))
+                .putBoolean("gps_now", true).apply();
         PendingResult pending = goAsync();
         Context app = c.getApplicationContext();
         Weather.EXEC.execute(() -> {

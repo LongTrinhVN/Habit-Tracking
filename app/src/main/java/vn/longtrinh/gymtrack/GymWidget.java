@@ -245,7 +245,8 @@ public class GymWidget extends AppWidgetProvider {
         }
         try {
             m.updateAppWidget(id, v);
-            log(c, "drawn #" + id + (wide ? " wide " : " narrow ") + width + "x" + height);
+            Weather.Data shown = Weather.cached(s.prefs);
+            log(c, "drawn #" + id + (wide ? " wide " : " narrow ") + width + "x" + height + (shown.ok ? " weather " + Weather.updated(shown) + " " + shown.place : ""));
         } catch (RuntimeException e) {
             log(c, "draw failed #" + id + " " + e.getClass().getSimpleName() + " " + e.getMessage());
             RemoteViews bare = new RemoteViews(c.getPackageName(), R.layout.widget);

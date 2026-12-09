@@ -80,6 +80,8 @@ final class Weather {
 
     static final float MOVE_METERS = 8000f;
     static final long MOVE_GAP_MS = 15 * 60_000L;
+    /** In exact mode the GPS fix this app took is trusted this long; after that, or after a move of MOVE_METERS, it takes a new one. */
+    static final long GPS_MAX_AGE = 2 * 3600_000L;
 
     /** Asks Android to call MoveReceiver when the phone has moved MOVE_METERS (network location, no GPS), or stops that. */
     static void watchMove(Context c) {
@@ -263,6 +265,14 @@ final class Weather {
         Location best = null;
         if (hasLocation(c)) {
             LocationManager lm = c.getSystemService(LocationManager.class);
+            if (exact(c) && Build.VERSION.SDK_INT >= 30) {
+                // Exact mode: our own GPS fix, so a coarse network position that other apps left behind can't set the place.
+                double[] gps = gpsFix(lm, p);
+                if (gps != null) {
+                    p.edit().putString("last_lat", String.valueOf(gps[0])).putString("last_lon", String.valueOf(gps[1])).apply();
+                    return gps;
+                }
+            }
             for (String provider : new String[]{LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER, LocationManager.GPS_PROVIDER}) {
                 try {
                     Location l = lm.getLastKnownLocation(provider);
@@ -286,6 +296,24 @@ final class Weather {
             return new double[]{Double.parseDouble(p.getString("last_lat", "0")), Double.parseDouble(p.getString("last_lon", "0"))};
         }
         return null;
+    }
+
+    /**
+     * The GPS position for exact mode: the one saved from the last GPS fix while it is under 2 hours old and the phone
+     * has not moved 8 km since (MoveReceiver sets "gps_now"); otherwise a new GPS fix, saved with its time.
+     * Null when GPS gives nothing in time (indoors, no background location); the caller then falls back to the system's last position.
+     */
+    private static double[] gpsFix(LocationManager lm, SharedPreferences p) {
+        boolean force = p.getBoolean("gps_now", false);
+        boolean fresh = p.contains("gps_lat") && System.currentTimeMillis() - p.getLong("gps_time", 0) < GPS_MAX_AGE;
+        if (fresh && !force) {
+            return new double[]{Double.parseDouble(p.getString("gps_lat", "0")), Double.parseDouble(p.getString("gps_lon", "0"))};
+        }
+        Location l = currentFix(lm, LocationManager.GPS_PROVIDER);
+        if (l == null) return null;
+        p.edit().remove("gps_now").putString("gps_lat", String.valueOf(l.getLatitude())).putString("gps_lon", String.valueOf(l.getLongitude()))
+                .putLong("gps_time", System.currentTimeMillis()).apply();
+        return new double[]{l.getLatitude(), l.getLongitude()};
     }
 
     /** A single fix from one provider, only when the system has nothing recent. Gives up after 20 seconds. */
