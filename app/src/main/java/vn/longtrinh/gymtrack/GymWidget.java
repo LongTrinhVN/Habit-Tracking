@@ -72,7 +72,7 @@ public class GymWidget extends AppWidgetProvider {
 
     @Override
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
-        for (int id : ids) update(c, m, id);
+        for (int id : ids) update(c, m, id, true);
         Weather.watchMove(c);
         schedule(c);
         RefreshJob.schedule(c);
@@ -123,7 +123,7 @@ public class GymWidget extends AppWidgetProvider {
         Runnable run = () -> {
             try {
                 // Always draw once the sizes have settled: another update during the hold may have drawn a passing size.
-                update(c, m, id);
+                update(c, m, id, true);
             } finally {
                 SETTLE.remove(id);
                 SETTLE_RESULT.remove(id);
@@ -165,12 +165,29 @@ public class GymWidget extends AppWidgetProvider {
     }
 
     static void update(Context c, AppWidgetManager m, int id) {
+        update(c, m, id, false);
+    }
+
+    /**
+     * refit = true reads the size the launcher reports now (when the widget is added or its size settled) and keeps it.
+     * Other redraws (a stopwatch press, the weather, midnight) use the kept size, because the launcher can report
+     * passing or odd sizes at those moments, which picked the wrong layout or squeezed the grid.
+     */
+    static void update(Context c, AppWidgetManager m, int id, boolean refit) {
         Store s = new Store(c);
-        Bundle o = m.getAppWidgetOptions(id);
-        int width = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
-        int height = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
+        int width = 0, height = 0;
+        String saved = s.prefs.getString("size_" + id, "");
+        if (!refit && saved.matches("[1-9]\\d*x\\d+")) {
+            String[] parts = saved.split("x");
+            width = Integer.parseInt(parts[0]);
+            height = Integer.parseInt(parts[1]);
+        } else {
+            Bundle o = m.getAppWidgetOptions(id);
+            width = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
+            height = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
+            s.prefs.edit().putString("size_" + id, width + "x" + height).apply();
+        }
         boolean wide = width >= WIDE_DP;
-        s.prefs.edit().putString("size_" + id, width + "x" + height).apply();
         RemoteViews v = new RemoteViews(c.getPackageName(), wide ? R.layout.widget_wide : R.layout.widget);
         String habitId = s.prefs.getString("widget_" + id, "");
         JSONObject h = s.habit(habitId);
