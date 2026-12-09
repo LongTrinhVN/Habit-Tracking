@@ -47,6 +47,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.text.TextUtils;
 import android.widget.Toast;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
@@ -921,7 +922,10 @@ public class MainActivity extends Activity {
             gap.leftMargin = dp(10);
             line.addView(text(Weather.popText(s, w), 13, MUTED, false), gap);
             mid.addView(line);
-            mid.addView(text("📍 " + Weather.placeLabel(s, w) + " · " + Weather.updated(w), 12, MUTED, false));
+            TextView where = text("📍 " + Weather.placeLabel(s, w) + " · " + Weather.updated(w), 12, MUTED, false);
+            where.setSingleLine(true);
+            where.setEllipsize(TextUtils.TruncateAt.END);
+            mid.addView(where);
         } else {
             String hint = Weather.error(s);
             mid.addView(text(hint.isEmpty() ? s.t("Tap to load the weather", "Chạm để tải thời tiết") : hint, 13, MUTED, false));

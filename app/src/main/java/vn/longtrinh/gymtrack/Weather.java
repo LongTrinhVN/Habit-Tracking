@@ -309,25 +309,34 @@ final class Weather {
     /** Place name for the line under the temperature; looked up again only after moving more than 3 km. */
     private static String place(Context c, SharedPreferences p, double lat, double lon) {
         if (fixed(p)) return p.getString("fix_name", "");
-        if (p.contains("geo_lat")) {
+        boolean precise = exact(c);
+        if (p.contains("geo_lat") && p.getBoolean("geo_exact", false) == precise) {
             float[] gap = new float[1];
             Location.distanceBetween(lat, lon, Double.parseDouble(p.getString("geo_lat", "0")), Double.parseDouble(p.getString("geo_lon", "0")), gap);
-            if (gap[0] < 3000) return p.getString("geo_name", "");
+            if (gap[0] < (precise ? 300 : 3000)) return p.getString("geo_name", "");
         }
-        String name = geocode(c, p, lat, lon);
+        String name = geocode(c, p, lat, lon, precise);
         if (name == null) return "";
-        p.edit().putString("geo_lat", String.valueOf(lat)).putString("geo_lon", String.valueOf(lon)).putString("geo_name", name).apply();
+        p.edit().putString("geo_lat", String.valueOf(lat)).putString("geo_lon", String.valueOf(lon)).putString("geo_name", name).putBoolean("geo_exact", precise).apply();
         return name;
     }
 
     @SuppressWarnings("deprecation")
-    private static String geocode(Context c, SharedPreferences p, double lat, double lon) {
+    private static String geocode(Context c, SharedPreferences p, double lat, double lon, boolean precise) {
         try {
             if (!Geocoder.isPresent()) return null;
             Geocoder g = new Geocoder(c, "vi".equals(p.getString("lang", "en")) ? new Locale("vi") : Locale.ENGLISH);
             List<Address> list = g.getFromLocation(lat, lon, 1);
             if (list == null || list.isEmpty()) return null;
             Address a = list.get(0);
+            if (precise) {
+                // Street, ward, district: as specific as the phone's geocoder knows, without repeats.
+                List<String> parts = new ArrayList<>();
+                for (String v : new String[]{a.getThoroughfare(), a.getSubLocality(), a.getSubAdminArea(), a.getLocality(), a.getAdminArea()}) {
+                    if (v != null && !v.trim().isEmpty() && !parts.contains(v.trim())) parts.add(v.trim());
+                }
+                if (!parts.isEmpty()) return String.join(", ", parts.subList(0, Math.min(3, parts.size())));
+            }
             String second = first(a.getLocality(), a.getAdminArea());
             String main = first(a.getSubLocality(), a.getSubAdminArea(), a.getLocality(), a.getAdminArea());
             if (main == null) return null;
