@@ -110,7 +110,7 @@ public class GymWidget extends AppWidgetProvider {
     @Override
     public void onAppWidgetOptionsChanged(Context c, AppWidgetManager m, int id, Bundle options) {
         // Holding or resizing a widget makes the launcher report many passing sizes. Redrawing for each one made the
-        // widget flicker and stretch, so wait until the sizes stop changing and draw once, only if the size really changed.
+        // widget flicker and stretch, so wait until the sizes stop changing and draw once, once.
         Runnable old = SETTLE.get(id);
         if (old != null) SETTLE_HANDLER.removeCallbacks(old);
         PendingResult previous = SETTLE_RESULT.get(id);
@@ -119,9 +119,8 @@ public class GymWidget extends AppWidgetProvider {
         SETTLE_RESULT.put(id, pending);
         Runnable run = () -> {
             try {
-                Bundle o = m.getAppWidgetOptions(id);
-                String size = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) + "x" + o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
-                if (!size.equals(new Store(c).prefs.getString("size_" + id, ""))) update(c, m, id);
+                // Always draw once the sizes have settled: another update during the hold may have drawn a passing size.
+                update(c, m, id);
             } finally {
                 SETTLE.remove(id);
                 SETTLE_RESULT.remove(id);
