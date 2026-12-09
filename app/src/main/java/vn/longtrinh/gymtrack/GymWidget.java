@@ -21,6 +21,7 @@ import android.widget.RemoteViews;
 import org.json.JSONObject;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
 import java.util.List;
@@ -51,6 +52,7 @@ public class GymWidget extends AppWidgetProvider {
             DriveSync.QUEUE.execute(pending::finish);
         } else if (Stopwatch.CMD.equals(action)) {
             // A button of the stopwatch on the widget or in its notification.
+            log(c, "click " + i.getStringExtra("cmd"));
             Stopwatch.command(c, i.getStringExtra("cmd"));
         } else if (REFRESH.equals(action)) {
             // Tapping the weather and events column reloads the weather now.
@@ -109,6 +111,7 @@ public class GymWidget extends AppWidgetProvider {
 
     @Override
     public void onAppWidgetOptionsChanged(Context c, AppWidgetManager m, int id, Bundle options) {
+        log(c, "size #" + id + " " + options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) + "x" + options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0));
         // Holding or resizing a widget makes the launcher report many passing sizes. Redrawing for each one made the
         // widget flicker and stretch, so wait until the sizes stop changing and draw once, once.
         Runnable old = SETTLE.get(id);
@@ -139,6 +142,21 @@ public class GymWidget extends AppWidgetProvider {
     public void onDeleted(Context c, int[] ids) {
         Store s = new Store(c);
         for (int id : ids) s.prefs.edit().remove("widget_" + id).remove("alpha_" + id).remove("bg_" + id).apply();
+    }
+
+    /** Last few widget events, shown in the app menu under "Widget diagnostics". */
+    static void log(Context c, String line) {
+        try {
+            SharedPreferences p = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
+            String[] old = p.getString("wd_log", "").split("\n");
+            StringBuilder b = new StringBuilder();
+            int from = Math.max(0, old.length - 11);
+            for (int i = from; i < old.length; i++) if (!old[i].isEmpty()) b.append(old[i]).append('\n');
+            b.append(java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"))).append(' ').append(line);
+            p.edit().putString("wd_log", b.toString()).apply();
+        } catch (RuntimeException ignored) {
+            // Logging must never break the widget.
+        }
     }
 
     static void updateAll(Context c) {
@@ -212,16 +230,15 @@ public class GymWidget extends AppWidgetProvider {
                 stopwatch(c, s, v, scale);
             } catch (RuntimeException e) {
                 // Show why instead of leaving the old state on the widget.
-                v.setViewVisibility(R.id.swIdle, android.view.View.VISIBLE);
-                v.setViewVisibility(R.id.swPlay, android.view.View.GONE);
-                v.setViewVisibility(R.id.swTime, android.view.View.GONE);
-                v.setViewVisibility(R.id.swStop, android.view.View.GONE);
+                v.setDisplayedChild(R.id.swBox, 0);
                 v.setTextViewText(R.id.swLabel, "! " + e.getClass().getSimpleName() + " " + e.getMessage());
             }
         }
         try {
             m.updateAppWidget(id, v);
+            log(c, "drawn #" + id + (wide ? " wide " : " narrow ") + width + "x" + height + " " + Stopwatch.state(s.prefs));
         } catch (RuntimeException e) {
+            log(c, "draw failed #" + id + " " + e.getClass().getSimpleName() + " " + e.getMessage());
             RemoteViews bare = new RemoteViews(c.getPackageName(), R.layout.widget);
             bare.setTextViewText(R.id.tick, "! " + e.getClass().getSimpleName() + " " + e.getMessage());
             m.updateAppWidget(id, bare);
@@ -246,15 +263,9 @@ public class GymWidget extends AppWidgetProvider {
         if (state.equals("idle")) {
             v.setTextViewText(R.id.swLabel, "⏱ " + s.t("Stopwatch", "Bấm giờ"));
             v.setInt(R.id.swIdleBg, "setColorFilter", play);
-            v.setViewVisibility(R.id.swIdle, android.view.View.VISIBLE);
-            v.setViewVisibility(R.id.swPlay, android.view.View.GONE);
-            v.setViewVisibility(R.id.swTime, android.view.View.GONE);
-            v.setViewVisibility(R.id.swStop, android.view.View.GONE);
+            v.setDisplayedChild(R.id.swBox, 0);
         } else {
-            v.setViewVisibility(R.id.swIdle, android.view.View.GONE);
-            v.setViewVisibility(R.id.swPlay, android.view.View.VISIBLE);
-            v.setViewVisibility(R.id.swTime, android.view.View.VISIBLE);
-            v.setViewVisibility(R.id.swStop, android.view.View.VISIBLE);
+            v.setDisplayedChild(R.id.swBox, 1);
             v.setChronometer(R.id.swTime, SystemClock.elapsedRealtime() - Stopwatch.elapsed(p), null, running);
             v.setTextColor(R.id.swTime, running ? 0xFFF3F4F6 : GREY);
             v.setInt(R.id.swPlayBg, "setColorFilter", running ? Stopwatch.color(p, Stopwatch.PAUSE, Stopwatch.PAUSE_DEFAULT) : play);

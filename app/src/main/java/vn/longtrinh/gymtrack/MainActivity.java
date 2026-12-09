@@ -365,7 +365,8 @@ public class MainActivity extends Activity {
                         s.t("Home screen shortcut", "Lối tắt ra màn hình chính"),
                         s.t("Drive backup", "Sao lưu Drive"),
                         s.t("Synced calendars", "Lịch đồng bộ"),
-                        s.t("Calendar and weather", "Lịch và thời tiết")},
+                        s.t("Calendar and weather", "Lịch và thời tiết"),
+                        s.t("Widget diagnostics", "Chẩn đoán widget")},
                 () -> {
                     s.prefs.edit().putString("lang", vi ? "en" : "vi").apply();
                     s.settingsChanged();
@@ -380,7 +381,20 @@ public class MainActivity extends Activity {
                 this::shortcutDialog,
                 this::backupDialog,
                 this::calendarChoice,
-                this::weatherSettings);
+                this::weatherSettings,
+                this::widgetDiagnostics);
+    }
+
+    private void widgetDiagnostics() {
+        String log = s.prefs.getString("wd_log", "");
+        TextView view = text(log.isEmpty() ? s.t("Nothing yet. Press the stopwatch on the widget, then open this again.", "Chưa có gì. Bấm Stopwatch trên widget rồi mở lại mục này.") : log, 12, TEXT, false);
+        view.setTextIsSelectable(true);
+        view.setPadding(dp(24), dp(12), dp(24), 0);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(view);
+        new AlertDialog.Builder(this).setTitle(s.t("Widget diagnostics", "Chẩn đoán widget")).setView(sv)
+                .setPositiveButton("OK", null)
+                .setNeutralButton(s.t("Clear", "Xóa"), (d, w) -> s.prefs.edit().remove("wd_log").apply()).show();
     }
 
     /** Adds a home screen icon with a name typed by the user; the app's own name stays the same. */

@@ -77,6 +77,7 @@ final class Stopwatch {
             e.putString("sw_state", "run").putLong("sw_start", now - p.getLong("sw_acc", 0));
         }
         e.commit();
+        GymWidget.log(c, "stopwatch " + state(p));
         sync(c);
     }
 
@@ -87,8 +88,8 @@ final class Stopwatch {
         // The widget and the open app come first, so a failure further down can never leave them showing the old state.
         try {
             GymWidget.updateAll(app);
-        } catch (RuntimeException ignored) {
-            // Drawn again at the next update.
+        } catch (RuntimeException e) {
+            GymWidget.log(app, "updateAll failed " + e.getClass().getSimpleName() + " " + e.getMessage());
         }
         if (listener != null) listener.run();
         try {
