@@ -84,22 +84,31 @@ final class Stopwatch {
     static void sync(Context c) {
         Context app = c.getApplicationContext();
         SharedPreferences p = prefs(app);
-        android.app.AlarmManager alarms = app.getSystemService(android.app.AlarmManager.class);
-        PendingIntent end = action(app, 3, "stop");
-        if (state(p).equals("run")) alarms.set(android.app.AlarmManager.RTC, p.getLong("sw_start", 0) + MAX, end);
-        else alarms.cancel(end);
-        notification(app);
-        // While it runs a foreground service redraws the notification every second, because some lock screens
-        // show only the text of the notification and would stay on the time of the last redraw.
-        if (state(p).equals("run") && build(app) != null) {
-            try {
-                app.startForegroundService(new Intent(app, StopwatchService.class));
-            } catch (RuntimeException ignored) {
-                // Not allowed right now: the notification still has its own running clock.
-            }
+        // The widget and the open app come first, so a failure further down can never leave them showing the old state.
+        try {
+            GymWidget.updateAll(app);
+        } catch (RuntimeException ignored) {
+            // Drawn again at the next update.
         }
-        GymWidget.updateAll(app);
         if (listener != null) listener.run();
+        try {
+            android.app.AlarmManager alarms = app.getSystemService(android.app.AlarmManager.class);
+            PendingIntent end = action(app, 3, "stop");
+            if (state(p).equals("run")) alarms.set(android.app.AlarmManager.RTC, p.getLong("sw_start", 0) + MAX, end);
+            else alarms.cancel(end);
+        } catch (RuntimeException ignored) {
+            // Only the 100 hour auto-stop is lost.
+        }
+        try {
+            notification(app);
+            // While it runs a foreground service redraws the notification every second, because some lock screens
+            // show only the text of the notification and would stay on the time of the last redraw.
+            if (state(p).equals("run") && build(app) != null) {
+                app.startForegroundService(new Intent(app, StopwatchService.class));
+            }
+        } catch (RuntimeException ignored) {
+            // Not allowed right now: the notification still has its own running clock.
+        }
     }
 
     static String format(long ms) {
