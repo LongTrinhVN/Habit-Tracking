@@ -188,7 +188,12 @@ public class GymWidget extends AppWidgetProvider {
             s.prefs.edit().putString("size_" + id, width + "x" + height).apply();
         }
         boolean wide = width >= WIDE_DP;
-        RemoteViews v = new RemoteViews(c.getPackageName(), wide ? R.layout.widget_wide : R.layout.widget);
+        // Each stopwatch state uses its own name of the wide layout (see values/widget_layouts.xml), so a press on the
+        // stopwatch makes the launcher build the widget again instead of patching the old views, which some ignored.
+        String sw = Stopwatch.state(s.prefs);
+        int layout = !wide ? R.layout.widget : sw.equals("run") ? R.layout.widget_wide_run
+                : sw.equals("pause") ? R.layout.widget_wide_pause : R.layout.widget_wide;
+        RemoteViews v = new RemoteViews(c.getPackageName(), layout);
         String habitId = s.prefs.getString("widget_" + id, "");
         JSONObject h = s.habit(habitId);
         v.setInt(R.id.bg, "setColorFilter", s.background(s.prefs.contains("bg_" + id) ? "bg_" + id : "bg_default"));
@@ -253,7 +258,7 @@ public class GymWidget extends AppWidgetProvider {
         }
         try {
             m.updateAppWidget(id, v);
-            log(c, "drawn #" + id + (wide ? " wide " : " narrow ") + width + "x" + height + " " + Stopwatch.state(s.prefs));
+            log(c, "drawn #" + id + (wide ? " wide " : " narrow ") + width + "x" + height + " " + sw);
         } catch (RuntimeException e) {
             log(c, "draw failed #" + id + " " + e.getClass().getSimpleName() + " " + e.getMessage());
             RemoteViews bare = new RemoteViews(c.getPackageName(), R.layout.widget);

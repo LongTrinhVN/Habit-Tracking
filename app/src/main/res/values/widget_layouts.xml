@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+    The same wide layout under other names, one per stopwatch state. A widget redraw on the same layout is only
+    applied onto the views already shown, and some launchers did not show the stopwatch row switching that way.
+    A different layout name makes the launcher build the widget again from scratch, so the row always matches.
+    -->
+    <item name="widget_wide_run" type="layout">@layout/widget_wide</item>
+    <item name="widget_wide_pause" type="layout">@layout/widget_wide</item>
+</resources>
