@@ -251,9 +251,9 @@ public class GymWidget extends AppWidgetProvider {
             try {
                 stopwatch(c, s, v, scale);
             } catch (RuntimeException e) {
-                // Show why instead of leaving the old state on the widget.
-                v.setDisplayedChild(R.id.swBox, 0);
-                v.setTextViewText(R.id.swLabel, "! " + e.getClass().getSimpleName() + " " + e.getMessage());
+                // Hide the row rather than leave a wrong state on the widget.
+                v.setViewVisibility(R.id.swBox, android.view.View.GONE);
+                log(c, "stopwatch row failed " + e.getClass().getSimpleName() + " " + e.getMessage());
             }
         }
         try {
@@ -269,32 +269,32 @@ public class GymWidget extends AppWidgetProvider {
         if (wide) m.notifyAppWidgetViewDataChanged(id, R.id.events);
     }
 
-    /** The stopwatch row at the bottom of the side column: one play button, or time with pause/continue and stop. */
+    /**
+     * The stopwatch row at the bottom of the side column. The stopwatch is started in the app; the row is hidden
+     * while it is idle and shows the running time with pause/resume and stop while it runs or is paused.
+     */
     private static void stopwatch(Context c, Store s, RemoteViews v, float scale) {
         SharedPreferences p = s.prefs;
         String state = Stopwatch.state(p);
+        if (state.equals("idle")) {
+            v.setViewVisibility(R.id.swBox, android.view.View.GONE);
+            return;
+        }
         boolean running = state.equals("run");
         PendingIntent toggle = PendingIntent.getBroadcast(c, 200_001, new Intent(c, GymWidget.class)
                 .setAction(Stopwatch.CMD).putExtra("cmd", "toggle"), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop = PendingIntent.getBroadcast(c, 200_002, new Intent(c, GymWidget.class)
                 .setAction(Stopwatch.CMD).putExtra("cmd", "stop"), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         int play = Stopwatch.color(p, Stopwatch.PLAY, Stopwatch.PLAY_DEFAULT);
+        v.setViewVisibility(R.id.swBox, android.view.View.VISIBLE);
         v.setOnClickPendingIntent(R.id.swPlay, toggle);
-        v.setOnClickPendingIntent(R.id.swIdle, toggle);
         v.setOnClickPendingIntent(R.id.swStop, stop);
-        if (state.equals("idle")) {
-            v.setTextViewText(R.id.swLabel, "⏱ " + s.t("Stopwatch", "Bấm giờ"));
-            v.setInt(R.id.swIdleBg, "setColorFilter", play);
-            v.setDisplayedChild(R.id.swBox, 0);
-        } else {
-            v.setDisplayedChild(R.id.swBox, 1);
-            v.setChronometer(R.id.swTime, SystemClock.elapsedRealtime() - Stopwatch.elapsed(p), null, running);
-            v.setTextColor(R.id.swTime, running ? 0xFFF3F4F6 : GREY);
-            v.setInt(R.id.swPlayBg, "setColorFilter", running ? Stopwatch.color(p, Stopwatch.PAUSE, Stopwatch.PAUSE_DEFAULT) : play);
-            v.setImageViewBitmap(R.id.swPlayIcon, Stopwatch.icon(running ? "pause" : "play", scale));
-            v.setInt(R.id.swStopBg, "setColorFilter", Stopwatch.color(p, Stopwatch.STOP, Stopwatch.STOP_DEFAULT));
-            v.setImageViewBitmap(R.id.swStopIcon, Stopwatch.icon("stop", scale));
-        }
+        v.setChronometer(R.id.swTime, SystemClock.elapsedRealtime() - Stopwatch.elapsed(p), null, running);
+        v.setTextColor(R.id.swTime, running ? 0xFFF3F4F6 : GREY);
+        v.setInt(R.id.swPlayBg, "setColorFilter", running ? Stopwatch.color(p, Stopwatch.PAUSE, Stopwatch.PAUSE_DEFAULT) : play);
+        v.setImageViewBitmap(R.id.swPlayIcon, Stopwatch.icon(running ? "pause" : "play", scale));
+        v.setInt(R.id.swStopBg, "setColorFilter", Stopwatch.color(p, Stopwatch.STOP, Stopwatch.STOP_DEFAULT));
+        v.setImageViewBitmap(R.id.swStopIcon, Stopwatch.icon("stop", scale));
     }
 
     /** Last 4 weeks, Monday first, with the day of the month in each square, drawn to the widget's size (in dp). */

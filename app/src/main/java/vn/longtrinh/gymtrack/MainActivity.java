@@ -127,6 +127,8 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         Stopwatch.listener = null;
+        // Leaving the app redraws the widgets too, so the home screen shows the stopwatch started or stopped here.
+        GymWidget.refresh(this);
         ui.removeCallbacks(redraw);
         getContentResolver().unregisterContentObserver(calendarWatcher);
     }
