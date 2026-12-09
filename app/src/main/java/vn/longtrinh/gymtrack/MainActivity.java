@@ -1089,15 +1089,18 @@ public class MainActivity extends Activity {
         }
 
         RadioGroup mode = new RadioGroup(this);
-        RadioButton auto = new RadioButton(this), fixed = new RadioButton(this);
+        RadioButton auto = new RadioButton(this), fixed = new RadioButton(this), precise = new RadioButton(this);
         auto.setId(View.generateViewId());
+        precise.setId(View.generateViewId());
         fixed.setId(View.generateViewId());
         auto.setText(s.t("Automatic (approximate location)", "Tự động (vị trí xấp xỉ)"));
+        precise.setText(s.t("Exact location (GPS)", "Vị trí chính xác (GPS)"));
         fixed.setText(s.t("Fixed city", "Thành phố cố định"));
         mode.addView(auto);
+        mode.addView(precise);
         mode.addView(fixed);
         boolean useFixed = Weather.fixed(s.prefs);
-        mode.check(useFixed ? fixed.getId() : auto.getId());
+        mode.check(useFixed ? fixed.getId() : s.prefs.getBoolean("exact_loc", false) ? precise.getId() : auto.getId());
         box.addView(mode, top(14));
         TextView fixedName = text(s.prefs.getString("fix_name", ""), 13, MUTED, false);
         box.addView(fixedName);
@@ -1106,12 +1109,8 @@ public class MainActivity extends Activity {
             mode.check(fixed.getId());
         })));
 
-        android.widget.CheckBox exact = new android.widget.CheckBox(this);
-        exact.setText(s.t("Exact location (GPS)", "Vị trí chính xác (GPS)"));
-        exact.setChecked(s.prefs.getBoolean("exact_loc", false));
-        box.addView(exact, top(10));
-        box.addView(text(s.t("Uses GPS when the saved place is more than 2 hours old, and refreshes the weather when you move about 8 km (at most every 15 minutes). Works with Automatic only. Uses a little more battery.",
-                "Dùng GPS khi vị trí đã lưu cũ hơn 2 giờ, và tự cập nhật thời tiết khi bạn di chuyển khoảng 8 km (tối đa 15 phút một lần). Chỉ dùng với chế độ Tự động. Tốn pin hơn một chút."), 12, MUTED, false));
+        box.addView(text(s.t("Exact location uses GPS when the saved place is more than 2 hours old, and refreshes the weather when you move about 8 km (at most every 15 minutes). Uses a little more battery.",
+                "Vị trí chính xác dùng GPS khi vị trí đã lưu cũ hơn 2 giờ, và tự cập nhật thời tiết khi bạn di chuyển khoảng 8 km (tối đa 15 phút một lần). Tốn pin hơn một chút."), 12, MUTED, false));
 
         box.addView(text(s.t("Weather source: Visual Crossing", "Nguồn thời tiết: Visual Crossing"), 14, TEXT, false), top(14));
         EditText keyField = new EditText(this);
@@ -1148,9 +1147,11 @@ public class MainActivity extends Activity {
                     boolean wantFixed = mode.getCheckedRadioButtonId() == fixed.getId() && s.prefs.contains("fix_lat");
                     String newKey = keyField.getText().toString().trim();
                     // Only a new key or a new place needs a fresh load; the interval alone does not.
-                    boolean reload = !newKey.equals(s.prefs.getString("vc_key", "")) || wantFixed != Weather.fixed(s.prefs);
-                    s.prefs.edit().putBoolean("exact_loc", exact.isChecked()).apply();
-                    if (exact.isChecked() && !Weather.hasFine(this)) {
+                    boolean wantExact = !wantFixed && mode.getCheckedRadioButtonId() == precise.getId();
+                    boolean reload = !newKey.equals(s.prefs.getString("vc_key", "")) || wantFixed != Weather.fixed(s.prefs)
+                            || wantExact != s.prefs.getBoolean("exact_loc", false);
+                    s.prefs.edit().putBoolean("exact_loc", wantExact).apply();
+                    if (wantExact && !Weather.hasFine(this)) {
                         requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_FINE);
                     }
                     s.prefs.edit().putString("loc_mode", wantFixed ? "fixed" : "auto")
