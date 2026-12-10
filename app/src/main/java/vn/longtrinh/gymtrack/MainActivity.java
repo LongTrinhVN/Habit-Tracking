@@ -962,19 +962,24 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    /** Rain chance for this hour and the next six: the hour of day on top, the percent below. */
+    /** This hour and the next 24, swiped sideways: the hour of day on top, then the temperature, then the rain chance. */
     private View hourly(Weather.Data w) {
         LinearLayout line = row();
-        for (int i = 0; i <= 6; i++) {
+        for (int i = 0; i < Weather.KEEP_HOURS - 1; i++) {
             Weather.Hour h = Weather.at(w, i);
             LinearLayout cell = column();
             cell.setGravity(Gravity.CENTER_HORIZONTAL);
             cell.addView(text(h == null ? "–" : Weather.hourOfDay(w, h) + "h", 11, MUTED, false));
+            cell.addView(text(h != null && h.hasTemp ? h.temp + "°" : "–", 14, TEXT, false));
             boolean known = h != null && h.pop >= 0;
             cell.addView(text(known ? h.pop + "%" : "–", 14, TEXT, known && h.pop >= 50));
-            line.addView(cell, weight());
+            line.addView(cell, new LinearLayout.LayoutParams(dp(46), LinearLayout.LayoutParams.WRAP_CONTENT));
         }
-        return line;
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroll.addView(line);
+        return scroll;
     }
 
     private Button button(String label, Runnable action) {

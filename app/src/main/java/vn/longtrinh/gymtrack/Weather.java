@@ -41,12 +41,17 @@ final class Weather {
     /** Older than this and the widget greys the weather out. */
     static final long STALE = 3 * 3600_000L;
 
-    /** One hourly slot: start time (seconds since 1970), rain chance in percent (-1 unknown), rain in mm. */
+    /** One hourly slot: start time (seconds since 1970), rain chance in percent (-1 unknown), rain in mm, temperature in °C. */
     static final class Hour {
         long epoch;
         int pop = -1;
         double mm;
+        boolean hasTemp;
+        int temp;
     }
+
+    /** Hourly slots kept: the one containing now and the next 24, so the app can show a full day ahead. */
+    static final int KEEP_HOURS = 25;
 
     static final class Data {
         boolean ok;
@@ -124,6 +129,10 @@ final class Weather {
                 h.epoch = a.getLong(0);
                 h.pop = a.getInt(1);
                 h.mm = a.getDouble(2);
+                if (a.length() > 3 && !a.isNull(3)) {
+                    h.hasTemp = true;
+                    h.temp = a.getInt(3);
+                }
                 d.hours.add(h);
             }
         } catch (Exception e) {
@@ -217,7 +226,7 @@ final class Weather {
                     loc[0], loc[1], URLEncoder.encode(key, "UTF-8"));
             JSONObject root = new JSONObject(get(url));
             long now = System.currentTimeMillis() / 1000;
-            // Every hourly slot from the one containing now onwards, at most 9 of them.
+            // Every hourly slot from the one containing now onwards, at most KEEP_HOURS of them.
             JSONArray out = new JSONArray();
             List<JSONObject> all = new ArrayList<>();
             JSONArray days = root.getJSONArray("days");
@@ -229,10 +238,13 @@ final class Weather {
             int first = -1;
             for (int i = 0; i < all.size(); i++) if (all.get(i).getLong("datetimeEpoch") <= now) first = i;
             if (first < 0) throw new Exception("no hourly data");
-            for (int i = first; i < all.size() && out.length() < 9; i++) {
+            for (int i = first; i < all.size() && out.length() < KEEP_HOURS; i++) {
                 JSONObject h = all.get(i);
                 int pop = h.isNull("precipprob") ? -1 : (int) Math.round(h.optDouble("precipprob", -1));
-                out.put(new JSONArray().put(h.getLong("datetimeEpoch")).put(pop).put(h.isNull("precip") ? 0 : h.optDouble("precip", 0)));
+                JSONArray slotOut = new JSONArray().put(h.getLong("datetimeEpoch")).put(pop).put(h.isNull("precip") ? 0 : h.optDouble("precip", 0));
+                if (h.isNull("temp")) slotOut.put(JSONObject.NULL);
+                else slotOut.put((int) Math.round(h.getDouble("temp")));
+                out.put(slotOut);
             }
             JSONObject slot = all.get(first);
             JSONObject cur = root.optJSONObject("currentConditions");
