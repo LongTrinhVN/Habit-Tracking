@@ -958,23 +958,37 @@ public class MainActivity extends Activity {
     private View weatherCard() {
         Weather.Data w = Weather.cached(s.prefs);
         boolean old = w.ok && Weather.stale(w);
+        long now = System.currentTimeMillis() / 1000;
+        boolean night = Weather.night(now, w.sunrise, w.sunset, w.tz);
+        int white = old ? MUTED : 0xFFFFFFFF, soft = 0xCCFFFFFF;
         LinearLayout card = column();
-        card.setBackground(round(CARD, 16));
         card.setPadding(dp(14), dp(10), dp(14), dp(10));
+        if (!w.ok) card.setBackground(round(CARD, 16));
+        View.OnClickListener open = v -> {
+            if (w.ok) openWeather();
+            else loadAll();
+        };
+        View.OnLongClickListener settings = v -> {
+            weatherSettings();
+            return true;
+        };
         LinearLayout r = row();
-        r.addView(text(w.ok ? Weather.icon(w.icon) : "☁️", 28, TEXT, false));
+        r.addView(text(w.ok ? Weather.emoji(w.kind, night, w.icon) : "☁️", 30, TEXT, false));
         LinearLayout mid = column();
         if (w.ok) {
             LinearLayout line = row();
-            line.addView(text(w.temp + "°", 22, old ? MUTED : TEXT, true));
+            line.addView(text(w.temp + "°", 30, white, true));
             LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-2, -2);
             gap.leftMargin = dp(10);
-            line.addView(text(Weather.popText(s, w), 13, MUTED, false), gap);
+            line.addView(text(Weather.popText(s, w), 16, white, true), gap);
             mid.addView(line);
-            TextView where = text("📍 " + Weather.placeLabel(s, w) + " · " + Weather.updated(w), 12, MUTED, false);
+            TextView where = text("📍 " + Weather.placeLabel(s, w) + " · " + Weather.updated(w), 12, soft, false);
             where.setSingleLine(true);
             where.setEllipsize(TextUtils.TruncateAt.END);
             mid.addView(where);
+            if (w.sunrise > 0 && w.sunset > 0) {
+                mid.addView(text("🌅 " + Weather.clock(w.sunrise, w.tz) + "   🌇 " + Weather.clock(w.sunset, w.tz), 14, white, true));
+            }
         } else {
             String hint = Weather.error(s);
             mid.addView(text(hint.isEmpty() ? s.t("Tap to load the weather", "Chạm để tải thời tiết") : hint, 13, MUTED, false));
@@ -983,38 +997,35 @@ public class MainActivity extends Activity {
         place.leftMargin = dp(12);
         r.addView(mid, place);
         card.addView(r);
-        if (w.ok) card.addView(hourly(w), top(8));
-        TextView credit = text("Weather data provided by Visual Crossing Weather", 10, MUTED, false);
+        if (w.ok) card.addView(hourly(w, open, settings), top(8));
+        TextView credit = text("Weather data provided by Visual Crossing Weather", 10, w.ok ? 0xB3FFFFFF : MUTED, false);
         credit.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.visualcrossing.com/"))));
         card.addView(credit, top(6));
-        card.setOnClickListener(v -> {
-            if (w.ok) openWeather();
-            else loadAll();
-        });
-        card.setOnLongClickListener(v -> {
-            weatherSettings();
-            return true;
-        });
-        return card;
+        View shown = w.ok ? WeatherBackground.wrap(this, card, w.kind, night, 16) : card;
+        shown.setOnClickListener(open);
+        shown.setOnLongClickListener(settings);
+        return shown;
     }
 
-    /** This hour and the next 24, swiped sideways: the hour of day on top, then the temperature, then the rain chance. */
-    private View hourly(Weather.Data w) {
+    /** This hour and the next 24, swiped sideways: the hour of day on top, then the temperature, then the rain chance. A tap on it still opens the weather. */
+    private View hourly(Weather.Data w, View.OnClickListener open, View.OnLongClickListener settings) {
         LinearLayout line = row();
         for (int i = 0; i < Weather.KEEP_HOURS - 1; i++) {
             Weather.Hour h = Weather.at(w, i);
             LinearLayout cell = column();
             cell.setGravity(Gravity.CENTER_HORIZONTAL);
-            cell.addView(text(h == null ? "–" : Weather.hourOfDay(w, h) + "h", 11, MUTED, false));
-            cell.addView(text(h != null && h.hasTemp ? h.temp + "°" : "–", 14, TEXT, false));
+            cell.addView(text(h == null ? "–" : Weather.hourOfDay(w, h) + "h", 12, 0xCCFFFFFF, false));
+            cell.addView(text(h != null && h.hasTemp ? h.temp + "°" : "–", 15, 0xFFFFFFFF, true));
             boolean known = h != null && h.pop >= 0;
-            cell.addView(text(known ? h.pop + "%" : "–", 14, TEXT, known && h.pop >= 50));
+            cell.addView(text(known ? h.pop + "%" : "–", 14, 0xFFFFFFFF, known && h.pop >= 50));
             line.addView(cell, new LinearLayout.LayoutParams(dp(46), LinearLayout.LayoutParams.WRAP_CONTENT));
         }
         HorizontalScrollView scroll = new HorizontalScrollView(this);
         scroll.setHorizontalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroll.addView(line);
+        scroll.setOnClickListener(open);
+        scroll.setOnLongClickListener(settings);
         return scroll;
     }
 

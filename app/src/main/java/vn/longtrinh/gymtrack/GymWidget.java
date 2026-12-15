@@ -356,24 +356,26 @@ public class GymWidget extends AppWidgetProvider {
         if (w.ok) {
             p.setTypeface(Typeface.DEFAULT);
             p.setTextSize(15);
-            String icon = Weather.icon(w.icon);
+            boolean night = Weather.night(System.currentTimeMillis() / 1000, w.sunrise, w.sunset, w.tz);
+            String icon = Weather.emoji(w.kind, night, w.icon);
             canvas.drawText(icon, 0, 15, p);
             float x = p.measureText(icon) + 4;
             p.setTypeface(Typeface.DEFAULT_BOLD);
-            p.setTextSize(17);
+            p.setTextSize(20);
             p.setColor(main);
             String temp = w.temp + "°";
-            canvas.drawText(temp, x, 15, p);
+            canvas.drawText(temp, x, 17, p);
             x += p.measureText(temp) + 6;
-            p.setTypeface(Typeface.DEFAULT);
-            p.setTextSize(11);
+            p.setTypeface(Typeface.DEFAULT_BOLD);
+            p.setTextSize(12);
             canvas.drawText(TextUtils.ellipsize(Weather.popText(s, w), p, Math.max(0, width - x), TextUtils.TruncateAt.END).toString(), x, 14, p);
             // Line 2: place, and the time of the last update on the right.
             p.setTextSize(10);
             p.setColor(old ? 0xFF9CA3AF : 0xB3FFFFFF);
-            String time = Weather.updated(w);
+            String time = w.sunrise > 0 && w.sunset > 0 ? "🌅" + Weather.clock(w.sunrise, w.tz) + " 🌇" + Weather.clock(w.sunset, w.tz) : Weather.updated(w);
             float timeWidth = p.measureText(time);
             canvas.drawText(time, width - timeWidth, 30, p);
+            p.setTypeface(Typeface.DEFAULT_BOLD);
             p.setTextSize(11);
             String place = "📍 " + Weather.placeLabel(s, w);
             canvas.drawText(TextUtils.ellipsize(place, p, Math.max(0, width - timeWidth - 6), TextUtils.TruncateAt.END).toString(), 0, 30, p);

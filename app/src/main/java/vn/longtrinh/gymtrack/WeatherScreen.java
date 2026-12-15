@@ -316,11 +316,15 @@ final class WeatherScreen {
         long now = System.currentTimeMillis() / 1000;
         TreeMap<Long, Integer> air = airMap(d);
 
+        String kind = d.optString("cond", "cloud");
+        int tz = d.optInt("tz");
+        long sunrise = d.optLong("sunrise", 0), sunset = d.optLong("sunset", 0);
+        boolean night = Weather.night(now, sunrise, sunset, tz);
         LinearLayout head = row();
-        head.addView(tv(Weather.icon(d.optString("icon")), 36, TEXT, false));
+        head.addView(tv(Weather.emoji(kind, night, d.optString("icon")), 38, 0xFFFFFFFF, false));
         LinearLayout temp = column();
-        temp.addView(tv(fmt(d.optInt("temp", MISSING), "°"), 32, TEXT, true));
-        temp.addView(tv(s.t("Feels like ", "Cảm giác ") + fmt(d.optInt("feels", MISSING), "°"), 13, MUTED, false));
+        temp.addView(tv(fmt(d.optInt("temp", MISSING), "°"), 36, 0xFFFFFFFF, true));
+        temp.addView(tv(s.t("Feels like ", "Cảm giác ") + fmt(d.optInt("feels", MISSING), "°"), 14, 0xFFFFFFFF, true));
         LinearLayout.LayoutParams tp = weight();
         tp.leftMargin = dp(12);
         head.addView(temp, tp);
@@ -333,7 +337,13 @@ final class WeatherScreen {
             chip.setPadding(dp(10), dp(6), dp(10), dp(6));
             head.addView(chip);
         }
-        page.addView(head, top(14));
+        LinearLayout sky = column();
+        sky.setPadding(dp(14), dp(12), dp(14), dp(12));
+        sky.addView(head);
+        if (sunrise > 0 && sunset > 0) {
+            sky.addView(tv("🌅 " + Weather.clock(sunrise, tz) + "   🌇 " + Weather.clock(sunset, tz), 15, 0xFFFFFFFF, true), top(8));
+        }
+        page.addView(WeatherBackground.wrap(act, sky, kind, night, 16), top(14));
 
         LinearLayout tabs = row();
         tabs.addView(pill(s.t("Hourly", "Theo giờ"), daily ? card : soft, () -> {

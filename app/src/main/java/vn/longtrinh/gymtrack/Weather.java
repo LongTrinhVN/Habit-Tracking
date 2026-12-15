@@ -61,6 +61,10 @@ final class Weather {
         int tz;
         String place = "";
         List<Hour> hours = new ArrayList<>();
+        /** clear, cloud, rain, thunder, snow or storm. */
+        String kind = "cloud";
+        /** Today's sunrise and sunset, seconds since 1970; 0 when unknown. */
+        long sunrise, sunset;
     }
 
     static final class Place {
@@ -121,6 +125,9 @@ final class Weather {
         d.time = p.getLong("w_time", 0);
         d.tz = p.getInt("w_tz", 0);
         d.place = p.getString("w_place", "");
+        d.kind = p.getString("w_cond", "cloud");
+        d.sunrise = p.getLong("w_sunrise", 0);
+        d.sunset = p.getLong("w_sunset", 0);
         try {
             JSONArray list = new JSONArray(p.getString("w_hours", "[]"));
             for (int i = 0; i < list.length(); i++) {
@@ -260,6 +267,9 @@ final class Weather {
             }
             JSONObject detail = detail(root, now, air(loc[0], loc[1], oldAir));
             p.edit().putString("w_detail", detail.toString())
+                    .putString("w_cond", detail.optString("cond", "cloud"))
+                    .putLong("w_sunrise", detail.optLong("sunrise", 0))
+                    .putLong("w_sunset", detail.optLong("sunset", 0))
                     .putInt("w_temp", (int) Math.round(temp))
                     .putString("w_icon", icon)
                     .putString("w_hours", out.toString())
@@ -277,6 +287,54 @@ final class Weather {
         }
     }
 
+    /**
+     * Vietnam calls a tropical cyclone a storm (bão) from Beaufort force 8, sustained wind of 62 km/h or more
+     * (Quyết định 18/2021/QĐ-TTg). Here it only means rain or thunder together with that much wind at the place; it is not an official storm call.
+     */
+    static final int STORM_KMH = 62;
+
+    /** Visual Crossing icon, wind (km/h) and rain chance to one of: clear, cloud, rain, thunder, snow, storm. */
+    static String kind(String icon, int wind, int pop) {
+        String i = icon == null ? "" : icon;
+        boolean snow = i.contains("snow");
+        boolean thunder = i.startsWith("thunder");
+        boolean rain = i.contains("rain") || i.startsWith("showers") || i.contains("hail") || i.contains("sleet");
+        if (!snow && (thunder || rain || pop >= 70) && wind >= STORM_KMH) return "storm";
+        if (snow) return "snow";
+        if (thunder) return "thunder";
+        if (rain) return "rain";
+        if (i.startsWith("clear")) return "clear";
+        return "cloud";
+    }
+
+    /** True between sunset and the next sunrise. Without sun times it is night from 18h to 6h at the place. */
+    static boolean night(long now, long sunrise, long sunset, int tz) {
+        if (sunrise > 0 && sunset > 0) {
+            // The saved times may be from an earlier day: move them by whole days to today.
+            long shift = Math.floorDiv(now - sunrise, 86400L) * 86400L;
+            return now < sunrise + shift || now >= sunset + shift;
+        }
+        int hour = java.time.Instant.ofEpochSecond(now).atOffset(ZoneOffset.ofTotalSeconds(tz)).getHour();
+        return hour < 6 || hour >= 18;
+    }
+
+    /** The picture for the weather now: the real condition, and a moon instead of a sun at night. */
+    static String emoji(String kind, boolean night, String icon) {
+        switch (kind) {
+            case "clear": return night ? "🌙" : "☀️";
+            case "rain": return "🌧️";
+            case "thunder": return "⛈️";
+            case "snow": return "❄️";
+            case "storm": return "🌪️";
+            default: return icon(icon);
+        }
+    }
+
+    /** Clock time like 05:58 at the place whose offset from UTC is tz seconds. */
+    static String clock(long epoch, int tz) {
+        return java.time.Instant.ofEpochSecond(epoch).atOffset(ZoneOffset.ofTotalSeconds(tz)).format(DateTimeFormatter.ofPattern("HH:mm"));
+    }
+
     /** Marks a value the service did not give. */
     static final int MISSING = -1000;
     /** Hourly slots kept in the detail screen. */
@@ -285,7 +343,7 @@ final class Weather {
     /** One Visual Crossing call: current conditions, every hour and every day (about 15) for a place. */
     static JSONObject timeline(String key, double lat, double lon) throws Exception {
         String url = String.format(Locale.US, "https://weather.visualcrossing.com/VisualCrossingWebServices/rest/services/timeline/%.4f,%.4f"
-                        + "?unitGroup=metric&include=current,hours,days&elements=datetimeEpoch,temp,tempmax,tempmin,feelslike,icon,precip,precipprob,windspeed,humidity,pressure,uvindex&key=%s",
+                        + "?unitGroup=metric&include=current,hours,days&elements=datetimeEpoch,sunriseEpoch,sunsetEpoch,temp,tempmax,tempmin,feelslike,icon,precip,precipprob,windspeed,humidity,pressure,uvindex&key=%s",
                 lat, lon, URLEncoder.encode(key, "UTF-8"));
         return new JSONObject(get(url));
     }
@@ -327,7 +385,19 @@ final class Weather {
         JSONObject src = useCur ? cur : slot;
         String icon = cur != null && !cur.isNull("icon") ? cur.getString("icon") : slot.optString("icon", "");
         if (icon.isEmpty()) icon = "cloudy";
+        long sunrise = 0, sunset = 0;
+        for (int i = 0; i < days.length(); i++) {
+            JSONObject day = days.getJSONObject(i);
+            long start = day.getLong("datetimeEpoch");
+            if (start <= now && now < start + 86400) {
+                sunrise = day.optLong("sunriseEpoch", 0);
+                sunset = day.optLong("sunsetEpoch", 0);
+            }
+        }
+        int wind = Math.max(0, num(src, "windspeed"));
+        int pop = Math.max(0, num(slot, "precipprob"));
         JSONObject out = new JSONObject();
+        out.put("cond", kind(icon, wind, pop)).put("sunrise", sunrise).put("sunset", sunset).put("wind", wind);
         out.put("temp", num(src, "temp")).put("feels", num(src, "feelslike")).put("icon", icon)
                 .put("tz", (int) Math.round(root.optDouble("tzoffset", 0) * 3600))
                 .put("time", System.currentTimeMillis()).put("hours", hoursOut).put("days", daysOut);
