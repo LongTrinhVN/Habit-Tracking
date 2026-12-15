@@ -193,7 +193,10 @@ final class Weather {
 
     /** Why the last refresh failed, in words for the user; empty when it worked. */
     static String error(Store s) {
-        String e = s.prefs.getString("w_error", "");
+        return errorText(s, s.prefs.getString("w_error", ""));
+    }
+
+    static String errorText(Store s, String e) {
         if (e.equals("no_location"))
             return s.t("No location yet. Allow location, or choose a city in the menu.", "Chưa có vị trí. Hãy cho phép vị trí, hoặc chọn thành phố trong menu.");
         if (e.equals("no_key"))
@@ -221,10 +224,7 @@ final class Weather {
             return false;
         }
         try {
-            String url = String.format(Locale.US, "https://weather.visualcrossing.com/VisualCrossingWebServices/rest/services/timeline/%.4f,%.4f"
-                            + "?unitGroup=metric&include=current,hours&elements=datetimeEpoch,temp,icon,precip,precipprob&key=%s",
-                    loc[0], loc[1], URLEncoder.encode(key, "UTF-8"));
-            JSONObject root = new JSONObject(get(url));
+            JSONObject root = timeline(key, loc[0], loc[1]);
             long now = System.currentTimeMillis() / 1000;
             // Every hourly slot from the one containing now onwards, at most KEEP_HOURS of them.
             JSONArray out = new JSONArray();
@@ -252,7 +252,15 @@ final class Weather {
             String icon = cur != null && !cur.isNull("icon") ? cur.getString("icon") : slot.optString("icon", "");
             if (icon.isEmpty()) icon = "cloudy";
             String place = place(c, p, loc[0], loc[1]);
-            p.edit().putInt("w_temp", (int) Math.round(temp))
+            JSONArray oldAir = null;
+            try {
+                oldAir = new JSONObject(p.getString("w_detail", "{}")).optJSONArray("aqi");
+            } catch (Exception ignored) {
+                // No earlier detail saved.
+            }
+            JSONObject detail = detail(root, now, air(loc[0], loc[1], oldAir));
+            p.edit().putString("w_detail", detail.toString())
+                    .putInt("w_temp", (int) Math.round(temp))
                     .putString("w_icon", icon)
                     .putString("w_hours", out.toString())
                     .putInt("w_tz", (int) Math.round(root.optDouble("tzoffset", 0) * 3600))
@@ -266,6 +274,130 @@ final class Weather {
             String m = String.valueOf(e.getMessage());
             p.edit().putString("w_error", m.equals("HTTP 401") ? "bad_key" : m.equals("HTTP 429") ? "limit" : "network").apply();
             return false;
+        }
+    }
+
+    /** Marks a value the service did not give. */
+    static final int MISSING = -1000;
+    /** Hourly slots kept in the detail screen. */
+    static final int DETAIL_HOURS = 48;
+
+    /** One Visual Crossing call: current conditions, every hour and every day (about 15) for a place. */
+    static JSONObject timeline(String key, double lat, double lon) throws Exception {
+        String url = String.format(Locale.US, "https://weather.visualcrossing.com/VisualCrossingWebServices/rest/services/timeline/%.4f,%.4f"
+                        + "?unitGroup=metric&include=current,hours,days&elements=datetimeEpoch,temp,feelslike,icon,precip,precipprob,windspeed,humidity,pressure,uvindex&key=%s",
+                lat, lon, URLEncoder.encode(key, "UTF-8"));
+        return new JSONObject(get(url));
+    }
+
+    private static int num(JSONObject o, String k) {
+        return o.isNull(k) ? MISSING : (int) Math.round(o.optDouble(k, MISSING));
+    }
+
+    /**
+     * What the detail screen draws, from one timeline answer:
+     * hours [epoch, temp, rain %, wind km/h, humidity %, UV, pressure hPa], days [epoch, temp, rain %, wind km/h, UV, icon],
+     * plus temp, feels, icon, tz (seconds), time (ms) and aqi [[epoch, US AQI]] when known. MISSING marks an unknown number.
+     */
+    static JSONObject detail(JSONObject root, long now, JSONArray air) throws Exception {
+        JSONArray days = root.getJSONArray("days");
+        JSONArray daysOut = new JSONArray();
+        List<JSONObject> all = new ArrayList<>();
+        for (int i = 0; i < days.length(); i++) {
+            JSONObject d = days.getJSONObject(i);
+            daysOut.put(new JSONArray().put(d.getLong("datetimeEpoch")).put(num(d, "temp")).put(num(d, "precipprob"))
+                    .put(num(d, "windspeed")).put(num(d, "uvindex")).put(d.optString("icon", "")));
+            JSONArray hours = d.optJSONArray("hours");
+            if (hours == null) continue;
+            for (int j = 0; j < hours.length(); j++) all.add(hours.getJSONObject(j));
+        }
+        int first = -1;
+        for (int i = 0; i < all.size(); i++) if (all.get(i).getLong("datetimeEpoch") <= now) first = i;
+        if (first < 0) throw new Exception("no hourly data");
+        JSONArray hoursOut = new JSONArray();
+        for (int i = first; i < all.size() && hoursOut.length() < DETAIL_HOURS; i++) {
+            JSONObject h = all.get(i);
+            hoursOut.put(new JSONArray().put(h.getLong("datetimeEpoch")).put(num(h, "temp")).put(num(h, "precipprob"))
+                    .put(num(h, "windspeed")).put(num(h, "humidity")).put(num(h, "uvindex")).put(num(h, "pressure")));
+        }
+        JSONObject slot = all.get(first);
+        JSONObject cur = root.optJSONObject("currentConditions");
+        boolean useCur = cur != null && !cur.isNull("temp");
+        JSONObject src = useCur ? cur : slot;
+        String icon = cur != null && !cur.isNull("icon") ? cur.getString("icon") : slot.optString("icon", "");
+        if (icon.isEmpty()) icon = "cloudy";
+        JSONObject out = new JSONObject();
+        out.put("temp", num(src, "temp")).put("feels", num(src, "feelslike")).put("icon", icon)
+                .put("tz", (int) Math.round(root.optDouble("tzoffset", 0) * 3600))
+                .put("time", System.currentTimeMillis()).put("hours", hoursOut).put("days", daysOut);
+        if (air != null) out.put("aqi", air);
+        return out;
+    }
+
+    /** US AQI by the hour for about 5 days from Open-Meteo (CAMS model, no key). Returns the fallback when the call fails. */
+    static JSONArray air(double lat, double lon, JSONArray fallback) {
+        try {
+            String url = String.format(Locale.US, "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=%.4f&longitude=%.4f"
+                    + "&hourly=us_aqi&forecast_days=5&timezone=GMT", lat, lon);
+            JSONObject hourly = new JSONObject(get(url)).getJSONObject("hourly");
+            JSONArray time = hourly.getJSONArray("time"), value = hourly.getJSONArray("us_aqi");
+            JSONArray out = new JSONArray();
+            for (int i = 0; i < time.length() && i < value.length(); i++) {
+                if (value.isNull(i)) continue;
+                long epoch = java.time.LocalDateTime.parse(time.getString(i)).toEpochSecond(ZoneOffset.UTC);
+                out.put(new JSONArray().put(epoch).put((int) Math.round(value.getDouble(i))));
+            }
+            return out.length() > 0 ? out : fallback;
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    /** The extra cities the user added, each {name, lat, lon, d: detail or absent}. */
+    static JSONArray cities(SharedPreferences p) {
+        try {
+            return new JSONArray(p.getString("cities", "[]"));
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    static void saveCities(SharedPreferences p, JSONArray list) {
+        p.edit().putString("cities", list.toString()).apply();
+    }
+
+    static void addCity(SharedPreferences p, Place place) throws Exception {
+        JSONArray list = cities(p);
+        list.put(new JSONObject().put("name", place.name).put("lat", place.lat).put("lon", place.lon));
+        saveCities(p, list);
+    }
+
+    /** Blocking. Loads the detail for one extra city and saves it. Returns "" when it worked, else an error code like w_error. */
+    static String refreshCity(Context c, double lat, double lon) {
+        SharedPreferences p = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
+        String key = p.getString("vc_key", "").trim();
+        if (key.isEmpty()) return "no_key";
+        try {
+            JSONObject root = timeline(key, lat, lon);
+            JSONArray old = null;
+            JSONArray before = cities(p);
+            for (int i = 0; i < before.length(); i++) {
+                JSONObject city = before.getJSONObject(i);
+                JSONObject d = city.optJSONObject("d");
+                if (city.getDouble("lat") == lat && city.getDouble("lon") == lon && d != null) old = d.optJSONArray("aqi");
+            }
+            JSONObject detail = detail(root, System.currentTimeMillis() / 1000, air(lat, lon, old));
+            // Read the list again: the city may have been removed while the network call ran.
+            JSONArray list = cities(p);
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject city = list.getJSONObject(i);
+                if (city.getDouble("lat") == lat && city.getDouble("lon") == lon) city.put("d", detail);
+            }
+            saveCities(p, list);
+            return "";
+        } catch (Exception e) {
+            String m = String.valueOf(e.getMessage());
+            return m.equals("HTTP 401") ? "bad_key" : m.equals("HTTP 429") ? "limit" : "network";
         }
     }
 

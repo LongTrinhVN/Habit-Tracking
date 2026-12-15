@@ -92,6 +92,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        migrateFixedCity();
         if (state != null) {
             selected = state.getString("selected");
             exportId = state.getString("exportId");
@@ -99,6 +100,24 @@ public class MainActivity extends Activity {
             month = YearMonth.parse(state.getString("month"));
             chartYear = state.getInt("year");
         }
+    }
+
+    /** Before 2.0 one fixed city could replace the phone location; now it becomes an extra city and tab 1 follows the phone again. */
+    private void migrateFixedCity() {
+        android.content.SharedPreferences p = getSharedPreferences("settings", MODE_PRIVATE);
+        if (!"fixed".equals(p.getString("loc_mode", "auto"))) return;
+        try {
+            if (p.contains("fix_lat")) {
+                Weather.Place place = new Weather.Place();
+                place.name = p.getString("fix_name", "");
+                place.lat = Double.parseDouble(p.getString("fix_lat", "0"));
+                place.lon = Double.parseDouble(p.getString("fix_lon", "0"));
+                Weather.addCity(p, place);
+            }
+        } catch (Exception ignored) {
+            // A bad saved city is dropped; the phone location still works.
+        }
+        p.edit().putString("loc_mode", "auto").apply();
     }
 
     @Override
@@ -922,6 +941,20 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void openWeather() {
+        new WeatherScreen(this, s, BG, CARD, SOFT, this::setExact, this::render).show();
+    }
+
+    /** Exact (GPS) or automatic location for the first weather tab. */
+    private void setExact(boolean on) {
+        s.prefs.edit().putBoolean("exact_loc", on).apply();
+        if (on && !Weather.hasFine(this)) {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_FINE);
+        }
+        Weather.watchMove(this);
+        loadWeather(false);
+    }
+
     private View weatherCard() {
         Weather.Data w = Weather.cached(s.prefs);
         boolean old = w.ok && Weather.stale(w);
@@ -954,7 +987,10 @@ public class MainActivity extends Activity {
         TextView credit = text("Weather data provided by Visual Crossing Weather", 10, MUTED, false);
         credit.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.visualcrossing.com/"))));
         card.addView(credit, top(6));
-        card.setOnClickListener(v -> loadAll());
+        card.setOnClickListener(v -> {
+            if (w.ok) openWeather();
+            else loadAll();
+        });
         card.setOnLongClickListener(v -> {
             weatherSettings();
             return true;
@@ -1113,29 +1149,8 @@ public class MainActivity extends Activity {
             box.addView(button(s.t("Allow all the time", "Cho phép luôn luôn"), this::openLocationSettings));
         }
 
-        RadioGroup mode = new RadioGroup(this);
-        RadioButton auto = new RadioButton(this), fixed = new RadioButton(this), precise = new RadioButton(this);
-        auto.setId(View.generateViewId());
-        precise.setId(View.generateViewId());
-        fixed.setId(View.generateViewId());
-        auto.setText(s.t("Automatic (approximate location)", "Tự động (vị trí xấp xỉ)"));
-        precise.setText(s.t("Exact location (GPS)", "Vị trí chính xác (GPS)"));
-        fixed.setText(s.t("Fixed city", "Thành phố cố định"));
-        mode.addView(auto);
-        mode.addView(precise);
-        mode.addView(fixed);
-        boolean useFixed = Weather.fixed(s.prefs);
-        mode.check(useFixed ? fixed.getId() : s.prefs.getBoolean("exact_loc", false) ? precise.getId() : auto.getId());
-        box.addView(mode, top(14));
-        TextView fixedName = text(s.prefs.getString("fix_name", ""), 13, MUTED, false);
-        box.addView(fixedName);
-        box.addView(button(s.t("Search city", "Tìm thành phố"), () -> citySearch(() -> {
-            fixedName.setText(s.prefs.getString("fix_name", ""));
-            mode.check(fixed.getId());
-        })));
-
-        box.addView(text(s.t("Exact location uses GPS when the saved place is more than 2 hours old, and refreshes the weather when you move about 8 km (at most every 15 minutes). Uses a little more battery.",
-                "Vị trí chính xác dùng GPS khi vị trí đã lưu cũ hơn 2 giờ, và tự cập nhật thời tiết khi bạn di chuyển khoảng 8 km (tối đa 15 phút một lần). Tốn pin hơn một chút."), 12, MUTED, false));
+        box.addView(text(s.t("Where the weather is taken (phone location or exact GPS) and extra cities are set inside the weather screen: tap the weather card, then the gear.",
+                "Vị trí lấy thời tiết (vị trí điện thoại hoặc GPS chính xác) và thành phố thêm được chọn trong màn thời tiết: chạm thẻ thời tiết rồi bấm biểu tượng bánh răng."), 12, MUTED, false), top(10));
 
         box.addView(text(s.t("Weather source: Visual Crossing", "Nguồn thời tiết: Visual Crossing"), 14, TEXT, false), top(14));
         EditText keyField = new EditText(this);
@@ -1160,8 +1175,8 @@ public class MainActivity extends Activity {
         int now = RefreshJob.minutes(this);
         for (int i = 0; i < RefreshJob.CHOICES.length; i++) if (RefreshJob.CHOICES[i] == now) every.setSelection(i);
         box.addView(every);
-        box.addView(text(s.t("Android may shift the exact time to save battery. Tap the weather on the home screen to refresh at once.",
-                "Android có thể lệch giờ để tiết kiệm pin. Chạm vào phần thời tiết trên màn hình chính để làm mới ngay."), 12, MUTED, false), top(6));
+        box.addView(text(s.t("Android may shift the exact time to save battery. Press the ↻ button at the top to refresh at once.",
+                "Android có thể lệch giờ để tiết kiệm pin. Bấm nút ↻ ở đầu app để làm mới ngay."), 12, MUTED, false), top(6));
 
         ScrollView scrollBox = new ScrollView(this);
         scrollBox.addView(box);
@@ -1169,68 +1184,16 @@ public class MainActivity extends Activity {
                 .setTitle(s.t("Calendar and weather", "Lịch và thời tiết"))
                 .setView(scrollBox)
                 .setPositiveButton("OK", (d, w) -> {
-                    boolean wantFixed = mode.getCheckedRadioButtonId() == fixed.getId() && s.prefs.contains("fix_lat");
                     String newKey = keyField.getText().toString().trim();
-                    // Only a new key or a new place needs a fresh load; the interval alone does not.
-                    boolean wantExact = !wantFixed && mode.getCheckedRadioButtonId() == precise.getId();
-                    boolean reload = !newKey.equals(s.prefs.getString("vc_key", "")) || wantFixed != Weather.fixed(s.prefs)
-                            || wantExact != s.prefs.getBoolean("exact_loc", false);
-                    s.prefs.edit().putBoolean("exact_loc", wantExact).apply();
-                    if (wantExact && !Weather.hasFine(this)) {
-                        requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_FINE);
-                    }
-                    s.prefs.edit().putString("loc_mode", wantFixed ? "fixed" : "auto")
-                            .putString("vc_key", newKey)
+                    boolean reload = !newKey.equals(s.prefs.getString("vc_key", ""));
+                    s.prefs.edit().putString("vc_key", newKey)
                             .putInt("refresh_min", RefreshJob.CHOICES[every.getSelectedItemPosition()]).apply();
                     GymWidget.refresh(this);
                     RefreshJob.schedule(this);
-                    Weather.watchMove(this);
                     if (reload) loadWeather(false);
                 })
                 .setNegativeButton(s.t("Cancel", "Huỷ"), null)
                 .show();
-    }
-
-    private void citySearch(Runnable done) {
-        LinearLayout box = column();
-        box.setPadding(dp(24), dp(12), dp(24), 0);
-        EditText query = new EditText(this);
-        query.setSingleLine(true);
-        query.setHint(s.t("City name", "Tên thành phố"));
-        box.addView(query);
-        new AlertDialog.Builder(this)
-                .setTitle(s.t("Fixed city", "Thành phố cố định"))
-                .setView(box)
-                .setPositiveButton(s.t("Search", "Tìm"), (d, w) -> {
-                    String name = query.getText().toString().trim();
-                    if (name.isEmpty()) return;
-                    String language = "vi".equals(s.prefs.getString("lang", "en")) ? "vi" : "en";
-                    Weather.EXEC.execute(() -> {
-                        try {
-                            List<Weather.Place> found = Weather.search(name, language);
-                            runOnUiThread(() -> pickCity(found, done));
-                        } catch (Exception ex) {
-                            runOnUiThread(() -> Toast.makeText(this, s.t("Couldn't search. Check the connection.", "Không tìm được. Kiểm tra kết nối."), Toast.LENGTH_LONG).show());
-                        }
-                    });
-                })
-                .setNegativeButton(s.t("Cancel", "Huỷ"), null)
-                .show();
-    }
-
-    private void pickCity(List<Weather.Place> found, Runnable done) {
-        if (found.isEmpty()) {
-            Toast.makeText(this, s.t("No city found.", "Không tìm thấy thành phố."), Toast.LENGTH_LONG).show();
-            return;
-        }
-        String[] names = new String[found.size()];
-        for (int i = 0; i < names.length; i++) names[i] = found.get(i).name;
-        new AlertDialog.Builder(this).setItems(names, (d, which) -> {
-            Weather.Place place = found.get(which);
-            s.prefs.edit().putString("loc_mode", "fixed").putString("fix_lat", String.valueOf(place.lat))
-                    .putString("fix_lon", String.valueOf(place.lon)).putString("fix_name", place.name).apply();
-            done.run();
-        }).show();
     }
 
     private void detail(LinearLayout box, JSONObject h) {
