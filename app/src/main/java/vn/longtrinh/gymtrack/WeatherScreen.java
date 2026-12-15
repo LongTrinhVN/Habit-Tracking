@@ -463,9 +463,10 @@ final class WeatherScreen {
                 cp.rightMargin = dp(6);
                 line.addView(chip, cp);
             }
-            TextView t = tv(fmt(day.optInt(1, MISSING), "°"), 15, TEXT, true);
+            int max = day.optInt(6, MISSING), min = day.optInt(7, MISSING);
+            TextView t = tv(max == MISSING || min == MISSING ? fmt(day.optInt(1, MISSING), "°") : max + "° / " + min + "°", 14, TEXT, true);
             t.setGravity(Gravity.END);
-            line.addView(t, new LinearLayout.LayoutParams(dp(40), -2));
+            line.addView(t, new LinearLayout.LayoutParams(dp(72), -2));
             list.addView(line);
         }
         list.addView(tv(s.t("Air quality is forecast for about the next 5 days only.", "Chất lượng không khí chỉ có dự báo khoảng 5 ngày đầu."), 11, MUTED, false), top(6));

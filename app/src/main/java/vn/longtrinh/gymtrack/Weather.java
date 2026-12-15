@@ -285,7 +285,7 @@ final class Weather {
     /** One Visual Crossing call: current conditions, every hour and every day (about 15) for a place. */
     static JSONObject timeline(String key, double lat, double lon) throws Exception {
         String url = String.format(Locale.US, "https://weather.visualcrossing.com/VisualCrossingWebServices/rest/services/timeline/%.4f,%.4f"
-                        + "?unitGroup=metric&include=current,hours,days&elements=datetimeEpoch,temp,feelslike,icon,precip,precipprob,windspeed,humidity,pressure,uvindex&key=%s",
+                        + "?unitGroup=metric&include=current,hours,days&elements=datetimeEpoch,temp,tempmax,tempmin,feelslike,icon,precip,precipprob,windspeed,humidity,pressure,uvindex&key=%s",
                 lat, lon, URLEncoder.encode(key, "UTF-8"));
         return new JSONObject(get(url));
     }
@@ -296,7 +296,7 @@ final class Weather {
 
     /**
      * What the detail screen draws, from one timeline answer:
-     * hours [epoch, temp, rain %, wind km/h, humidity %, UV, pressure hPa], days [epoch, temp, rain %, wind km/h, UV, icon],
+     * hours [epoch, temp, rain %, wind km/h, humidity %, UV, pressure hPa], days [epoch, temp, rain %, wind km/h, UV, icon, max, min],
      * plus temp, feels, icon, tz (seconds), time (ms) and aqi [[epoch, US AQI]] when known. MISSING marks an unknown number.
      */
     static JSONObject detail(JSONObject root, long now, JSONArray air) throws Exception {
@@ -306,7 +306,8 @@ final class Weather {
         for (int i = 0; i < days.length(); i++) {
             JSONObject d = days.getJSONObject(i);
             daysOut.put(new JSONArray().put(d.getLong("datetimeEpoch")).put(num(d, "temp")).put(num(d, "precipprob"))
-                    .put(num(d, "windspeed")).put(num(d, "uvindex")).put(d.optString("icon", "")));
+                    .put(num(d, "windspeed")).put(num(d, "uvindex")).put(d.optString("icon", ""))
+                    .put(num(d, "tempmax")).put(num(d, "tempmin")));
             JSONArray hours = d.optJSONArray("hours");
             if (hours == null) continue;
             for (int j = 0; j < hours.length(); j++) all.add(hours.getJSONObject(j));
