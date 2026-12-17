@@ -343,6 +343,22 @@ public class GymWidget extends AppWidgetProvider {
         return 0xFF000000 | (int) r << 16 | (int) g << 8 | (int) b;
     }
 
+    /** US AQI of the current hour from the saved forecast, or -1 when unknown. */
+    private static int airNow(Store s) {
+        try {
+            org.json.JSONArray air = new JSONObject(s.prefs.getString("w_detail", "{}")).optJSONArray("aqi");
+            long now = System.currentTimeMillis() / 1000;
+            for (int i = 0; air != null && i < air.length(); i++) {
+                org.json.JSONArray hour = air.getJSONArray(i);
+                long start = hour.getLong(0);
+                if (start <= now && now < start + 3600) return hour.getInt(1);
+            }
+        } catch (org.json.JSONException ignored) {
+            // Unreadable detail: show no air quality.
+        }
+        return -1;
+    }
+
     /** Weather and place on top, today's events below as coloured cards. Sizes in dp. */
     private static Bitmap side(Store s, Weather.Data w, List<Cal.Event> events, boolean calendarOk, int width, int height, float scale) {
         Bitmap b = Bitmap.createBitmap((int) (width * scale), (int) (height * scale), Bitmap.Config.ARGB_8888);
@@ -352,48 +368,60 @@ public class GymWidget extends AppWidgetProvider {
         boolean old = w.ok && Weather.stale(w);
         int main = old ? 0xFF9CA3AF : 0xFFFFFFFF;
 
-        // Line 1: icon, temperature and the rain chance for the next whole hour.
+        // Line 1: icon, temperature and the rain chance for the next whole hour. A shadow keeps the text readable on any wallpaper.
+        p.setShadowLayer(2.5f, 0, 1, 0xE6000000);
         if (w.ok) {
             p.setTypeface(Typeface.DEFAULT);
-            p.setTextSize(15);
+            p.setTextSize(16);
             boolean night = Weather.night(System.currentTimeMillis() / 1000, w.sunrise, w.sunset, w.tz);
             String icon = Weather.emoji(w.kind, night, w.icon);
-            canvas.drawText(icon, 0, 15, p);
+            canvas.drawText(icon, 0, 17, p);
             float x = p.measureText(icon) + 4;
             p.setTypeface(Typeface.DEFAULT_BOLD);
-            p.setTextSize(20);
+            p.setTextSize(23);
             p.setColor(main);
             String temp = w.temp + "°";
-            canvas.drawText(temp, x, 17, p);
+            canvas.drawText(temp, x, 19, p);
             x += p.measureText(temp) + 6;
-            p.setTypeface(Typeface.DEFAULT_BOLD);
-            p.setTextSize(12);
-            canvas.drawText(TextUtils.ellipsize(Weather.popText(s, w), p, Math.max(0, width - x), TextUtils.TruncateAt.END).toString(), x, 14, p);
-            // Line 2: place, and the time of the last update on the right.
-            p.setTextSize(10);
-            p.setColor(old ? 0xFF9CA3AF : 0xB3FFFFFF);
-            String time = w.sunrise > 0 && w.sunset > 0 ? "🌅" + Weather.clock(w.sunrise, w.tz) + " 🌇" + Weather.clock(w.sunset, w.tz) : Weather.updated(w);
-            float timeWidth = p.measureText(time);
-            canvas.drawText(time, width - timeWidth, 30, p);
-            p.setTypeface(Typeface.DEFAULT_BOLD);
+            p.setTextSize(13);
+            canvas.drawText(TextUtils.ellipsize(Weather.popText(s, w), p, Math.max(0, width - x), TextUtils.TruncateAt.END).toString(), x, 16, p);
+            // Line 2: place, and the air quality (or the time of the last update when unknown) on the right.
+            int aqi = airNow(s);
             p.setTextSize(11);
+            String right = aqi >= 0 ? "AQI " + aqi : Weather.updated(w);
+            float rightWidth = p.measureText(right) + (aqi >= 0 ? 12 : 0);
+            if (aqi >= 0) {
+                int[] c = WeatherScreen.aqiColors(aqi);
+                p.clearShadowLayer();
+                p.setColor(c[0]);
+                canvas.drawRoundRect(width - rightWidth, 23, width, 39, 6, 6, p);
+                p.setColor(c[1]);
+                canvas.drawText(right, width - rightWidth + 6, 35, p);
+                p.setShadowLayer(2.5f, 0, 1, 0xE6000000);
+            } else {
+                p.setColor(main);
+                canvas.drawText(right, width - rightWidth, 35, p);
+            }
+            p.setTextSize(13);
+            p.setColor(main);
             String place = "📍 " + Weather.placeLabel(s, w);
-            canvas.drawText(TextUtils.ellipsize(place, p, Math.max(0, width - timeWidth - 6), TextUtils.TruncateAt.END).toString(), 0, 30, p);
+            canvas.drawText(TextUtils.ellipsize(place, p, Math.max(0, width - rightWidth - 6), TextUtils.TruncateAt.END).toString(), 0, 35, p);
         } else {
             p.setTypeface(Typeface.DEFAULT_BOLD);
             p.setTextSize(17);
             p.setColor(0xFF9CA3AF);
-            canvas.drawText("--°", 0, 15, p);
+            canvas.drawText("--°", 0, 17, p);
             p.setTypeface(Typeface.DEFAULT);
             p.setTextSize(11);
             String hint = Weather.error(s);
             if (hint.isEmpty()) hint = s.t("Tap to load weather", "Chạm để tải thời tiết");
-            canvas.drawText(TextUtils.ellipsize(hint, p, Math.max(0, width - 38), TextUtils.TruncateAt.END).toString(), 36, 14, p);
+            canvas.drawText(TextUtils.ellipsize(hint, p, Math.max(0, width - 38), TextUtils.TruncateAt.END).toString(), 36, 16, p);
         }
+        p.clearShadowLayer();
         p.setColor(0x33FFFFFF);
-        canvas.drawRect(0, 36, width, 37, p);
+        canvas.drawRect(0, 42, width, 43, p);
 
-        float top = 42, avail = height - top;
+        float top = 47, avail = height - top;
         p.setTypeface(Typeface.DEFAULT);
         p.setTextSize(11);
         p.setColor(0xFF9CA3AF);

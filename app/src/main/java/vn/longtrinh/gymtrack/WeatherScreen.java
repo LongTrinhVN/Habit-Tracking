@@ -180,7 +180,7 @@ final class WeatherScreen {
         return map;
     }
 
-    private static int[] aqiColors(int v) {
+    static int[] aqiColors(int v) {
         if (v <= 50) return new int[]{0xFFC0DD97, 0xFF173404};
         if (v <= 100) return new int[]{0xFFFAC775, 0xFF412402};
         if (v <= 150) return new int[]{0xFFF0997B, 0xFF4A1B0C};
