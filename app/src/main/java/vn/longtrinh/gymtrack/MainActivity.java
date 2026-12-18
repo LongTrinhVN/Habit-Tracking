@@ -941,8 +941,17 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** Which place the home weather card shows: 0 is the phone's location, 1 and up are the added cities. */
+    private int homeTab = 0;
+
     private void openWeather() {
-        new WeatherScreen(this, s, BG, CARD, SOFT, this::setExact, this::render).show();
+        new WeatherScreen(this, s, BG, CARD, SOFT, this::setExact, this::render).at(homeTab).show();
+    }
+
+    private void homeGo(int delta) {
+        int n = 1 + Weather.cities(s.prefs).length();
+        homeTab = (homeTab + delta + n) % n;
+        render();
     }
 
     /** Exact (GPS) or automatic location for the first weather tab. */
@@ -955,8 +964,63 @@ public class MainActivity extends Activity {
         loadWeather(false);
     }
 
+    /** Swipe left/right on the top part of the weather card to change place; a tap or long-press still works there. */
+    private void swipePlaces(View v, View.OnClickListener open, View.OnLongClickListener settings) {
+        android.view.GestureDetector taps = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onDown(android.view.MotionEvent e) {
+                return true;
+            }
+
+            @Override
+            public boolean onSingleTapUp(android.view.MotionEvent e) {
+                open.onClick(v);
+                return true;
+            }
+
+            @Override
+            public void onLongPress(android.view.MotionEvent e) {
+                settings.onLongClick(v);
+            }
+        });
+        float[] start = {0, 0};
+        int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+        v.setOnTouchListener((view, e) -> {
+            taps.onTouchEvent(e);
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    start[0] = e.getRawX();
+                    start[1] = e.getRawY();
+                    break;
+                case android.view.MotionEvent.ACTION_MOVE:
+                    if (Math.abs(e.getRawX() - start[0]) > slop && Math.abs(e.getRawX() - start[0]) > Math.abs(e.getRawY() - start[1])) {
+                        view.getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    break;
+                case android.view.MotionEvent.ACTION_UP:
+                    float dx = e.getRawX() - start[0];
+                    if (Math.abs(dx) > dp(40) && Math.abs(dx) > Math.abs(e.getRawY() - start[1])) homeGo(dx < 0 ? 1 : -1);
+                    break;
+                default:
+                    break;
+            }
+            return true;
+        });
+    }
+
     private View weatherCard() {
-        Weather.Data w = Weather.cached(s.prefs);
+        int places = 1 + Weather.cities(s.prefs).length();
+        if (homeTab >= places) homeTab = 0;
+        Weather.Data w;
+        if (homeTab == 0) {
+            w = Weather.cached(s.prefs);
+        } else {
+            try {
+                w = Weather.fromCity(Weather.cities(s.prefs).getJSONObject(homeTab - 1));
+            } catch (Exception e) {
+                w = new Weather.Data();
+            }
+        }
         boolean old = w.ok && Weather.stale(w);
         long now = System.currentTimeMillis() / 1000;
         boolean night = Weather.night(now, w.sunrise, w.sunset, w.tz);
@@ -965,7 +1029,7 @@ public class MainActivity extends Activity {
         card.setPadding(dp(14), dp(10), dp(14), dp(10));
         if (!w.ok) card.setBackground(round(CARD, 16));
         View.OnClickListener open = v -> {
-            if (w.ok) openWeather();
+            if (w.ok || homeTab > 0) openWeather();
             else loadAll();
         };
         View.OnLongClickListener settings = v -> {
@@ -982,7 +1046,7 @@ public class MainActivity extends Activity {
             gap.leftMargin = dp(10);
             line.addView(text(Weather.popText(s, w), 16, white, true), gap);
             mid.addView(line);
-            TextView where = text("📍 " + Weather.placeLabel(s, w) + " · " + Weather.updated(w), 12, soft, false);
+            TextView where = text((homeTab == 0 ? "📍 " : "🏙️ ") + Weather.placeLabel(s, w) + " · " + Weather.updated(w), 12, soft, false);
             where.setSingleLine(true);
             where.setEllipsize(TextUtils.TruncateAt.END);
             mid.addView(where);
@@ -990,13 +1054,24 @@ public class MainActivity extends Activity {
                 mid.addView(text("🌅 " + Weather.clock(w.sunrise, w.tz) + "   🌇 " + Weather.clock(w.sunset, w.tz), 14, white, true));
             }
         } else {
-            String hint = Weather.error(s);
+            String hint = homeTab > 0 ? s.t("Tap to load this city's weather", "Chạm để tải thời tiết thành phố này") : Weather.error(s);
             mid.addView(text(hint.isEmpty() ? s.t("Tap to load the weather", "Chạm để tải thời tiết") : hint, 13, MUTED, false));
         }
         LinearLayout.LayoutParams place = weight();
         place.leftMargin = dp(12);
         r.addView(mid, place);
         card.addView(r);
+        if (places > 1) {
+            LinearLayout dots = row();
+            dots.setGravity(Gravity.CENTER);
+            for (int i = 0; i < places; i++) {
+                TextView dot = text("●", 7, i == homeTab ? 0xFFFFFFFF : 0x66FFFFFF, false);
+                dot.setPadding(dp(3), 0, dp(3), 0);
+                dots.addView(dot);
+            }
+            card.addView(dots, top(2));
+            swipePlaces(r, open, settings);
+        }
         if (w.ok) card.addView(hourly(w, open, settings), top(8));
         TextView credit = text("Weather data provided by Visual Crossing Weather", 10, w.ok ? 0xB3FFFFFF : MUTED, false);
         credit.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.visualcrossing.com/"))));

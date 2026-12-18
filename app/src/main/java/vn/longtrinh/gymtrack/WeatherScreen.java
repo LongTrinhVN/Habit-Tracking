@@ -63,6 +63,12 @@ final class WeatherScreen {
         this.closed = closed;
     }
 
+    /** Opens on this tab (0 = phone location). */
+    WeatherScreen at(int t) {
+        tab = t;
+        return this;
+    }
+
     void show() {
         dialog = new Dialog(act, android.R.style.Theme_Material_NoActionBar);
         ScrollView scroll = new ScrollView(act);
@@ -346,17 +352,18 @@ final class WeatherScreen {
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
         tp.leftMargin = dp(12);
         head.addView(temp, tp);
-        head.addView(new View(act), weight());
         java.util.Map.Entry<Long, Integer> nowAir = air.floorEntry(now);
         if (nowAir != null) {
             int v = nowAir.getValue();
             int[] c = aqiColors(v);
-            TextView chip = tv("AQI " + v + " · " + aqiWord(v), 13, c[1], true);
+            TextView chip = tv("AQI " + v + "\n" + aqiWord(v), 13, c[1], true);
             chip.setBackground(round(c[0], 12));
             chip.setPadding(dp(10), dp(6), dp(10), dp(6));
-            chip.setMaxLines(2);
+            chip.setMaxLines(3);
             chip.setGravity(Gravity.CENTER);
-            head.addView(chip, new LinearLayout.LayoutParams(-2, -2));
+            LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(0, -2, 1);
+            chipLp.leftMargin = dp(8);
+            head.addView(chip, chipLp);
         }
         LinearLayout sky = column();
         sky.setPadding(dp(14), dp(12), dp(14), dp(12));

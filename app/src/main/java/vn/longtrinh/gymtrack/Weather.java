@@ -148,6 +148,37 @@ final class Weather {
         return d;
     }
 
+    /** Card data for an added city, built from its saved detail; not ok when it has never loaded. */
+    static Data fromCity(JSONObject city) {
+        Data d = new Data();
+        JSONObject x = city == null ? null : city.optJSONObject("d");
+        if (x == null || !x.has("hours")) return d;
+        String full = city.optString("name");
+        int comma = full.indexOf(',');
+        d.place = comma > 0 ? full.substring(0, comma) : full;
+        d.ok = true;
+        d.temp = x.optInt("temp", 0);
+        d.icon = x.optString("icon", "");
+        d.time = x.optLong("time", 0);
+        d.tz = x.optInt("tz");
+        d.kind = x.optString("cond", "cloud");
+        d.sunrise = x.optLong("sunrise", 0);
+        d.sunset = x.optLong("sunset", 0);
+        JSONArray list = x.optJSONArray("hours");
+        for (int i = 0; list != null && i < list.length() && i < KEEP_HOURS; i++) {
+            JSONArray a = list.optJSONArray(i);
+            if (a == null) continue;
+            Hour h = new Hour();
+            h.epoch = a.optLong(0);
+            int temp = a.optInt(1, MISSING), pop = a.optInt(2, MISSING);
+            h.hasTemp = temp != MISSING;
+            h.temp = temp;
+            h.pop = pop == MISSING ? -1 : pop;
+            d.hours.add(h);
+        }
+        return d;
+    }
+
     /** Visual Crossing icon names mapped to an emoji. */
     static String icon(String name) {
         if (name == null) return "☁️";
