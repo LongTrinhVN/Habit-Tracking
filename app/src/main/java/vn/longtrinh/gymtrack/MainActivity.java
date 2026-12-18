@@ -1008,19 +1008,19 @@ public class MainActivity extends Activity {
         });
     }
 
+    private Weather.Data homeData() {
+        if (homeTab == 0) return Weather.cached(s.prefs);
+        try {
+            return Weather.fromCity(Weather.cities(s.prefs).getJSONObject(homeTab - 1));
+        } catch (Exception e) {
+            return new Weather.Data();
+        }
+    }
+
     private View weatherCard() {
         int places = 1 + Weather.cities(s.prefs).length();
         if (homeTab >= places) homeTab = 0;
-        Weather.Data w;
-        if (homeTab == 0) {
-            w = Weather.cached(s.prefs);
-        } else {
-            try {
-                w = Weather.fromCity(Weather.cities(s.prefs).getJSONObject(homeTab - 1));
-            } catch (Exception e) {
-                w = new Weather.Data();
-            }
-        }
+        final Weather.Data w = homeData();
         boolean old = w.ok && Weather.stale(w);
         long now = System.currentTimeMillis() / 1000;
         boolean night = Weather.night(now, w.sunrise, w.sunset, w.tz);
