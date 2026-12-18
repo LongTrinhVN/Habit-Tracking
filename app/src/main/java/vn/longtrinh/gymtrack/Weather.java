@@ -537,7 +537,7 @@ final class Weather {
     }
 
     /** Fixed city if chosen; otherwise the freshest system location, then the last one we saved. */
-    private static double[] locate(Context c, SharedPreferences p, boolean fresh) {
+    private static double[] locate(Context c, SharedPreferences p, boolean now) {
         if (fixed(p)) {
             return new double[]{Double.parseDouble(p.getString("fix_lat", "0")), Double.parseDouble(p.getString("fix_lon", "0"))};
         }
@@ -546,7 +546,7 @@ final class Weather {
             LocationManager lm = c.getSystemService(LocationManager.class);
             if (exact(c) && Build.VERSION.SDK_INT >= 30) {
                 // Exact mode: our own GPS fix, so a coarse network position that other apps left behind can't set the place.
-                double[] gps = gpsFix(lm, p, fresh);
+                double[] gps = gpsFix(lm, p, now);
                 if (gps != null) {
                     p.edit().putString("last_lat", String.valueOf(gps[0])).putString("last_lon", String.valueOf(gps[1])).apply();
                     return gps;
@@ -560,7 +560,7 @@ final class Weather {
                     // A provider can be missing, or refuse approximate-only access.
                 }
             }
-            boolean old = fresh || best == null || System.currentTimeMillis() - best.getTime() > 25 * 60_000L;
+            boolean old = now || best == null || System.currentTimeMillis() - best.getTime() > 25 * 60_000L;
             if (old && Build.VERSION.SDK_INT >= 30) {
                 Location fresh = exact(c) ? currentFix(lm, LocationManager.GPS_PROVIDER) : null;
                 if (fresh == null) fresh = currentFix(lm, LocationManager.NETWORK_PROVIDER);
@@ -582,9 +582,9 @@ final class Weather {
      * has not moved 8 km since (MoveReceiver sets "gps_now"); otherwise a new GPS fix, saved with its time.
      * Null when GPS gives nothing in time (indoors, no background location); the caller then falls back to the system's last position.
      */
-    private static double[] gpsFix(LocationManager lm, SharedPreferences p, boolean fresh) {
+    private static double[] gpsFix(LocationManager lm, SharedPreferences p, boolean now) {
         boolean recent = System.currentTimeMillis() - p.getLong("gps_time", 0) < 120_000L;
-        boolean force = (fresh && !recent) || p.getBoolean("gps_now", false);
+        boolean force = (now && !recent) || p.getBoolean("gps_now", false);
         boolean fresh = p.contains("gps_lat") && System.currentTimeMillis() - p.getLong("gps_time", 0) < GPS_MAX_AGE;
         if (fresh && !force) {
             return new double[]{Double.parseDouble(p.getString("gps_lat", "0")), Double.parseDouble(p.getString("gps_lon", "0"))};
