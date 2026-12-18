@@ -11,6 +11,7 @@ import android.net.Uri;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.ViewConfiguration;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
@@ -205,6 +206,32 @@ final class WeatherScreen {
         draw();
     }
 
+    /** Swipe left/right on this view to change city; vertical drags still scroll the page. */
+    private void swipeCities(View v) {
+        float[] start = {0, 0};
+        int slop = ViewConfiguration.get(act).getScaledTouchSlop();
+        v.setOnTouchListener((view, e) -> {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    start[0] = e.getRawX();
+                    start[1] = e.getRawY();
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (Math.abs(e.getRawX() - start[0]) > slop && Math.abs(e.getRawX() - start[0]) > Math.abs(e.getRawY() - start[1])) {
+                        view.getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    break;
+                case MotionEvent.ACTION_UP:
+                    float dx = e.getRawX() - start[0];
+                    if (Math.abs(dx) > dp(40) && Math.abs(dx) > Math.abs(e.getRawY() - start[1])) go(dx < 0 ? 1 : -1);
+                    break;
+                default:
+                    break;
+            }
+            return true;
+        });
+    }
+
     private void draw() {
         page.removeAllViews();
         int n = 1 + Weather.cities(s.prefs).length();
@@ -234,16 +261,7 @@ final class WeatherScreen {
             dots.addView(dot);
         }
         center.addView(dots);
-        float[] x0 = {0};
-        center.setOnTouchListener((v, e) -> {
-            if (e.getAction() == MotionEvent.ACTION_DOWN) {
-                x0[0] = e.getX();
-            } else if (e.getAction() == MotionEvent.ACTION_UP) {
-                float dx = e.getX() - x0[0];
-                if (Math.abs(dx) > dp(40)) go(dx < 0 ? 1 : -1);
-            }
-            return true;
-        });
+        swipeCities(center);
         LinearLayout.LayoutParams cp = weight();
         cp.leftMargin = dp(6);
         cp.rightMargin = dp(6);
@@ -325,9 +343,10 @@ final class WeatherScreen {
         LinearLayout temp = column();
         temp.addView(tv(fmt(d.optInt("temp", MISSING), "°"), 36, 0xFFFFFFFF, true));
         temp.addView(tv(s.t("Feels like ", "Cảm giác ") + fmt(d.optInt("feels", MISSING), "°"), 14, 0xFFFFFFFF, true));
-        LinearLayout.LayoutParams tp = weight();
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
         tp.leftMargin = dp(12);
         head.addView(temp, tp);
+        head.addView(new View(act), weight());
         java.util.Map.Entry<Long, Integer> nowAir = air.floorEntry(now);
         if (nowAir != null) {
             int v = nowAir.getValue();
@@ -335,7 +354,9 @@ final class WeatherScreen {
             TextView chip = tv("AQI " + v + " · " + aqiWord(v), 13, c[1], true);
             chip.setBackground(round(c[0], 12));
             chip.setPadding(dp(10), dp(6), dp(10), dp(6));
-            head.addView(chip);
+            chip.setMaxLines(2);
+            chip.setGravity(Gravity.CENTER);
+            head.addView(chip, new LinearLayout.LayoutParams(-2, -2));
         }
         LinearLayout sky = column();
         sky.setPadding(dp(14), dp(12), dp(14), dp(12));
@@ -343,7 +364,9 @@ final class WeatherScreen {
         if (sunrise > 0 && sunset > 0) {
             sky.addView(tv("🌅 " + Weather.clock(sunrise, tz) + "   🌇 " + Weather.clock(sunset, tz), 15, 0xFFFFFFFF, true), top(8));
         }
-        page.addView(WeatherBackground.wrap(act, sky, kind, night, 16), top(14));
+        View skyCard = WeatherBackground.wrap(act, sky, kind, night, 16);
+        swipeCities(skyCard);
+        page.addView(skyCard, top(14));
 
         LinearLayout tabs = row();
         tabs.addView(pill(s.t("Hourly", "Theo giờ"), daily ? card : soft, () -> {
