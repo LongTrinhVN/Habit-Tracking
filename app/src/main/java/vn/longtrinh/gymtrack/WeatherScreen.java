@@ -530,7 +530,7 @@ final class WeatherScreen {
         Context app = act.getApplicationContext();
         Weather.EXEC.execute(() -> {
             String err;
-            if (t == 0) err = Weather.refresh(app) ? "" : s.prefs.getString("w_error", "network");
+            if (t == 0) err = Weather.refresh(app, report) ? "" : s.prefs.getString("w_error", "network");
             else err = Weather.refreshCity(app, at[0], at[1]);
             final String failed = err;
             act.runOnUiThread(() -> {

@@ -89,8 +89,8 @@ final class Weather {
 
     static final float MOVE_METERS = 8000f;
     static final long MOVE_GAP_MS = 15 * 60_000L;
-    /** In exact mode the GPS fix this app took is trusted this long; after that, or after a move of MOVE_METERS, it takes a new one. */
-    static final long GPS_MAX_AGE = 2 * 3600_000L;
+    /** In exact mode the GPS fix this app took is trusted this long (under the 30 min timer so each timer run takes a new one); after that, or after a move of MOVE_METERS, it takes a new one. */
+    static final long GPS_MAX_AGE = 25 * 60_000L;
 
     /** Asks Android to call MoveReceiver when the phone has moved MOVE_METERS (network location, no GPS), or stops that. */
     static void watchMove(Context c) {
@@ -250,13 +250,32 @@ final class Weather {
 
     /** Blocking. Call only from a background thread. Returns true when fresh data was stored. */
     static boolean refresh(Context c) {
+        return refresh(c, false);
+    }
+
+    /** Opening the app: takes a fresh position (no weather call) and loads the weather only when it moved 2 km or more from the saved one. */
+    static void onOpen(Context c) {
+        SharedPreferences p = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
+        if (fixed(p) || !hasLocation(c)) return;
+        double[] loc = locate(c, p, true);
+        if (loc == null) return;
+        if (p.contains("w_lat")) {
+            float[] gap = new float[1];
+            Location.distanceBetween(loc[0], loc[1], Double.parseDouble(p.getString("w_lat", "0")), Double.parseDouble(p.getString("w_lon", "0")), gap);
+            if (gap[0] < 2000) return;
+        }
+        refresh(c, false);
+    }
+
+    /** fresh = take a new position now instead of trusting an older one (the load button). */
+    static boolean refresh(Context c, boolean fresh) {
         SharedPreferences p = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
         String key = p.getString("vc_key", "").trim();
         if (key.isEmpty()) {
             p.edit().putString("w_error", "no_key").apply();
             return false;
         }
-        double[] loc = locate(c, p);
+        double[] loc = locate(c, p, fresh);
         if (loc == null) {
             p.edit().putString("w_error", "no_location").apply();
             return false;
@@ -474,6 +493,20 @@ final class Weather {
         saveCities(p, list);
     }
 
+    /** Blocking. Reloads the added city the home card is showing (nothing when it shows the phone's place). Returns whether it called the weather service. */
+    static boolean refreshHomeCity(Context c) {
+        SharedPreferences p = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
+        int tab = p.getInt("home_tab", 0);
+        if (tab <= 0) return false;
+        try {
+            JSONObject city = cities(p).getJSONObject(tab - 1);
+            refreshCity(c, city.getDouble("lat"), city.getDouble("lon"));
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /** Blocking. Loads the detail for one extra city and saves it. Returns "" when it worked, else an error code like w_error. */
     static String refreshCity(Context c, double lat, double lon) {
         SharedPreferences p = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
@@ -504,7 +537,7 @@ final class Weather {
     }
 
     /** Fixed city if chosen; otherwise the freshest system location, then the last one we saved. */
-    private static double[] locate(Context c, SharedPreferences p) {
+    private static double[] locate(Context c, SharedPreferences p, boolean fresh) {
         if (fixed(p)) {
             return new double[]{Double.parseDouble(p.getString("fix_lat", "0")), Double.parseDouble(p.getString("fix_lon", "0"))};
         }
@@ -513,7 +546,7 @@ final class Weather {
             LocationManager lm = c.getSystemService(LocationManager.class);
             if (exact(c) && Build.VERSION.SDK_INT >= 30) {
                 // Exact mode: our own GPS fix, so a coarse network position that other apps left behind can't set the place.
-                double[] gps = gpsFix(lm, p);
+                double[] gps = gpsFix(lm, p, fresh);
                 if (gps != null) {
                     p.edit().putString("last_lat", String.valueOf(gps[0])).putString("last_lon", String.valueOf(gps[1])).apply();
                     return gps;
@@ -527,7 +560,7 @@ final class Weather {
                     // A provider can be missing, or refuse approximate-only access.
                 }
             }
-            boolean old = best == null || System.currentTimeMillis() - best.getTime() > 2 * 3600_000L;
+            boolean old = fresh || best == null || System.currentTimeMillis() - best.getTime() > 25 * 60_000L;
             if (old && Build.VERSION.SDK_INT >= 30) {
                 Location fresh = exact(c) ? currentFix(lm, LocationManager.GPS_PROVIDER) : null;
                 if (fresh == null) fresh = currentFix(lm, LocationManager.NETWORK_PROVIDER);
@@ -545,12 +578,13 @@ final class Weather {
     }
 
     /**
-     * The GPS position for exact mode: the one saved from the last GPS fix while it is under 2 hours old and the phone
+     * The GPS position for exact mode: the one saved from the last GPS fix while it is under 25 minutes old and the phone
      * has not moved 8 km since (MoveReceiver sets "gps_now"); otherwise a new GPS fix, saved with its time.
      * Null when GPS gives nothing in time (indoors, no background location); the caller then falls back to the system's last position.
      */
-    private static double[] gpsFix(LocationManager lm, SharedPreferences p) {
-        boolean force = p.getBoolean("gps_now", false);
+    private static double[] gpsFix(LocationManager lm, SharedPreferences p, boolean fresh) {
+        boolean recent = System.currentTimeMillis() - p.getLong("gps_time", 0) < 120_000L;
+        boolean force = (fresh && !recent) || p.getBoolean("gps_now", false);
         boolean fresh = p.contains("gps_lat") && System.currentTimeMillis() - p.getLong("gps_time", 0) < GPS_MAX_AGE;
         if (fresh && !force) {
             return new double[]{Double.parseDouble(p.getString("gps_lat", "0")), Double.parseDouble(p.getString("gps_lon", "0"))};

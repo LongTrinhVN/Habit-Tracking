@@ -140,6 +140,15 @@ public class MainActivity extends Activity {
         askPermissionsOnce();
         watchCalendar();
         render();
+        Context app = getApplicationContext();
+        Weather.EXEC.execute(() -> {
+            Weather.onOpen(app);
+            runOnUiThread(() -> {
+                GymWidget.updateAll(app);
+                render();
+            });
+        });
+        refreshCityIfOld();
     }
 
     @Override
@@ -211,7 +220,8 @@ public class MainActivity extends Activity {
     private void loadWeather(boolean report) {
         Context app = getApplicationContext();
         Weather.EXEC.execute(() -> {
-            boolean ok = Weather.refresh(app);
+            boolean ok = Weather.refresh(app, true);
+            Weather.refreshHomeCity(app);
             runOnUiThread(() -> {
                 GymWidget.updateAll(app);
                 render();
@@ -340,7 +350,9 @@ public class MainActivity extends Activity {
         header.addView(pill("↻", CARD, TEXT, this::loadAll), loadGap);
         header.addView(pill("⋮", CARD, TEXT, this::menu));
         box.addView(header);
-        box.addView(weatherCard(), top(12));
+        homeTab = s.prefs.getInt("home_tab", 0);
+        weatherView = weatherCard();
+        box.addView(weatherView, top(12));
 
         LinearLayout chips = row();
         for (JSONObject item : habits) {
@@ -943,15 +955,57 @@ public class MainActivity extends Activity {
 
     /** Which place the home weather card shows: 0 is the phone's location, 1 and up are the added cities. */
     private int homeTab = 0;
+    private View weatherView;
+    private boolean sliding;
+    private static final long CITY_FRESH_MS = 10 * 60_000L;
 
     private void openWeather() {
         new WeatherScreen(this, s, BG, CARD, SOFT, this::setExact, this::render).at(homeTab).show();
     }
 
-    private void homeGo(int delta) {
+    /** Slides the weather card out, swaps in the next place and slides it in from the other side. */
+    private void homeSlide(int step) {
+        View old = weatherView;
+        if (sliding || old == null || !(old.getParent() instanceof ViewGroup)) return;
         int n = 1 + Weather.cities(s.prefs).length();
-        homeTab = (homeTab + delta + n) % n;
-        render();
+        if (n < 2) {
+            old.animate().translationX(0).setDuration(160).start();
+            return;
+        }
+        sliding = true;
+        float width = old.getWidth();
+        old.animate().translationX(-step * width).alpha(0).setDuration(110).withEndAction(() -> {
+            homeTab = (homeTab + step + n) % n;
+            s.prefs.edit().putInt("home_tab", homeTab).apply();
+            ViewGroup parent = (ViewGroup) old.getParent();
+            int index = parent.indexOfChild(old);
+            ViewGroup.LayoutParams lp = old.getLayoutParams();
+            View fresh = weatherCard();
+            parent.removeViewAt(index);
+            parent.addView(fresh, index, lp);
+            weatherView = fresh;
+            fresh.setTranslationX(step * width);
+            fresh.setAlpha(0);
+            fresh.animate().translationX(0).alpha(1).setDuration(190)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                    .withEndAction(() -> sliding = false).start();
+            refreshCityIfOld();
+        }).start();
+    }
+
+    /** The city on the card reloads at once when its data is older than 10 minutes, so swiping to it shows fresh weather. */
+    private void refreshCityIfOld() {
+        if (homeTab <= 0) return;
+        Weather.Data d = homeData();
+        if (d.ok && System.currentTimeMillis() - d.time < CITY_FRESH_MS) return;
+        Context app = getApplicationContext();
+        int tab = homeTab;
+        Weather.EXEC.execute(() -> {
+            Weather.refreshHomeCity(app);
+            runOnUiThread(() -> {
+                if (homeTab == tab && !sliding) render();
+            });
+        });
     }
 
     /** Exact (GPS) or automatic location for the first weather tab. */
@@ -984,22 +1038,50 @@ public class MainActivity extends Activity {
             }
         });
         float[] start = {0, 0};
+        boolean[] drag = {false};
         int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+        android.view.VelocityTracker[] speed = {null};
         v.setOnTouchListener((view, e) -> {
-            taps.onTouchEvent(e);
+            if (!drag[0]) taps.onTouchEvent(e);
+            View card = weatherView;
+            if (card == null || sliding) return true;
+            if (speed[0] == null) speed[0] = android.view.VelocityTracker.obtain();
+            speed[0].addMovement(e);
             switch (e.getActionMasked()) {
                 case android.view.MotionEvent.ACTION_DOWN:
                     start[0] = e.getRawX();
                     start[1] = e.getRawY();
+                    drag[0] = false;
                     break;
                 case android.view.MotionEvent.ACTION_MOVE:
-                    if (Math.abs(e.getRawX() - start[0]) > slop && Math.abs(e.getRawX() - start[0]) > Math.abs(e.getRawY() - start[1])) {
+                    float dx = e.getRawX() - start[0];
+                    if (!drag[0] && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(e.getRawY() - start[1])) {
+                        drag[0] = true;
+                        // Stop the tap and long-press from firing once the finger is dragging.
+                        android.view.MotionEvent cancel = android.view.MotionEvent.obtain(e);
+                        cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                        taps.onTouchEvent(cancel);
+                        cancel.recycle();
                         view.getParent().requestDisallowInterceptTouchEvent(true);
                     }
+                    if (drag[0]) card.setTranslationX(dx);
                     break;
                 case android.view.MotionEvent.ACTION_UP:
-                    float dx = e.getRawX() - start[0];
-                    if (Math.abs(dx) > dp(40) && Math.abs(dx) > Math.abs(e.getRawY() - start[1])) homeGo(dx < 0 ? 1 : -1);
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    if (drag[0]) {
+                        drag[0] = false;
+                        float dxEnd = e.getRawX() - start[0];
+                        speed[0].computeCurrentVelocity(1000);
+                        float vx = speed[0].getXVelocity() / getResources().getDisplayMetrics().density;
+                        boolean flick = Math.abs(vx) > 400 && vx * dxEnd > 0;
+                        if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP && (flick || Math.abs(dxEnd) > card.getWidth() / 4f)) {
+                            homeSlide(dxEnd < 0 ? 1 : -1);
+                        } else {
+                            card.animate().translationX(0).setDuration(160).start();
+                        }
+                    }
+                    speed[0].recycle();
+                    speed[0] = null;
                     break;
                 default:
                     break;

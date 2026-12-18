@@ -20,6 +20,7 @@ public class RefreshJob extends JobService {
         Weather.EXEC.execute(() -> {
             try {
                 Weather.refresh(app);
+                Weather.refreshHomeCity(app);
                 GymWidget.updateAll(app);
             } finally {
                 jobFinished(params, false);
