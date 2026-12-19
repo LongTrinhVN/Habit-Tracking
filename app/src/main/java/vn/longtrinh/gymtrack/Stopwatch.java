@@ -86,6 +86,7 @@ final class Stopwatch {
         Context app = c.getApplicationContext();
         SharedPreferences p = prefs(app);
         // The widget and the open app come first, so a failure further down can never leave them showing the old state.
+        GymWidget.updateStopwatch(app);
         try {
             GymWidget.updateAll(app);
         } catch (RuntimeException e) {
@@ -141,6 +142,7 @@ final class Stopwatch {
         Store s = new Store(c);
         boolean run = state.equals("run");
         long el = elapsed(p);
+        if (Build.VERSION.SDK_INT >= 36) return buildLive(c, nm, s, p, run, el);
         for (String old : new String[]{"stopwatch_top", "stopwatch_quiet"}) {
             if (nm.getNotificationChannel(old) != null) nm.deleteNotificationChannel(old);
         }
@@ -190,6 +192,41 @@ final class Stopwatch {
     }
 
     static final int NOTE_ID = NOTE;
+
+    /**
+     * Android 16 and later: a plain notification (no custom view, which promotion does not allow) that asks to be promoted to a
+     * Live Update, so the running time shows as a chip in the status bar. The request goes through reflection, so it
+     * compiles against the current SDK and does nothing where the method is missing.
+     */
+    private static Notification buildLive(Context c, NotificationManager nm, Store s, SharedPreferences p, boolean run, long el) {
+        for (String old : new String[]{"stopwatch_top", "stopwatch_quiet"}) {
+            if (nm.getNotificationChannel(old) != null) nm.deleteNotificationChannel(old);
+        }
+        NotificationChannel channel = new NotificationChannel(CHANNEL, s.t("Stopwatch", "Đồng hồ bấm giờ"), NotificationManager.IMPORTANCE_LOW);
+        channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        nm.createNotificationChannel(channel);
+        Notification.Builder b = new Notification.Builder(c, CHANNEL)
+                .setSmallIcon(R.drawable.ic_stopwatch)
+                .setContentTitle(s.t("Stopwatch", "Đồng hồ bấm giờ"))
+                .setContentText(run ? s.t("Running", "Đang chạy") : s.t("Paused ", "Tạm dừng ") + format(el))
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setCategory("stopwatch")
+                .setShowWhen(true)
+                .setUsesChronometer(run)
+                .setWhen(System.currentTimeMillis() - el)
+                .setColor(color(p, PLAY, PLAY_DEFAULT))
+                .setContentIntent(PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));
+        b.addAction(new Notification.Action.Builder(null, run ? s.t("Pause", "Tạm dừng") : s.t("Resume", "Chạy tiếp"), action(c, 1, "toggle")).build());
+        b.addAction(new Notification.Action.Builder(null, s.t("Stop", "Dừng"), action(c, 2, "stop")).build());
+        try {
+            Notification.Builder.class.getMethod("setRequestPromotedOngoing", boolean.class).invoke(b, true);
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // Not available on this build: it stays an ordinary ongoing notification.
+        }
+        return b.build();
+    }
 
     /** A round button with a white play, pause or stop symbol, drawn to a size in dp. */
     static Bitmap button(int color, String kind, int dp, float scale) {

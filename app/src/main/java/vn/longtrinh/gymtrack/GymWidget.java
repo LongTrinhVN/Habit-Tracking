@@ -260,6 +260,7 @@ public class GymWidget extends AppWidgetProvider {
             Intent toggle = new Intent(c, GymWidget.class).setAction(TOGGLE).putExtra("habit", habitId);
             v.setOnClickPendingIntent(R.id.tickBox, PendingIntent.getBroadcast(c, id, toggle, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         }
+        stopwatchViews(c, v, open);
         if (wide) {
             LocalDate today = LocalDate.now();
             boolean calendarOk = Cal.canRead(c);
@@ -280,6 +281,40 @@ public class GymWidget extends AppWidgetProvider {
             bare.setTextViewText(R.id.tick, "! " + e.getClass().getSimpleName() + " " + e.getMessage());
             m.updateAppWidget(id, bare);
             return;
+        }
+    }
+
+    /** The running time next to the tick button while the stopwatch runs or is paused. The system ticks the clock by itself, so it needs no redraw each second. */
+    private static void stopwatchViews(Context c, RemoteViews v, PendingIntent open) {
+        SharedPreferences p = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
+        String state = Stopwatch.state(p);
+        if (state.equals("idle")) {
+            v.setViewVisibility(R.id.swBox, android.view.View.GONE);
+            v.setChronometer(R.id.swTime, android.os.SystemClock.elapsedRealtime(), null, false);
+            return;
+        }
+        boolean run = state.equals("run");
+        v.setViewVisibility(R.id.swBox, android.view.View.VISIBLE);
+        v.setChronometer(R.id.swTime, android.os.SystemClock.elapsedRealtime() - Stopwatch.elapsed(p), null, run);
+        v.setInt(R.id.swBg, "setColorFilter", run ? Stopwatch.color(p, Stopwatch.PLAY, Stopwatch.PLAY_DEFAULT) : GREY);
+        v.setOnClickPendingIntent(R.id.swBox, open);
+    }
+
+    /** Redraws only the stopwatch time of every widget (no grid or weather bitmaps), so a press shows at once. */
+    static void updateStopwatch(Context c) {
+        AppWidgetManager m = AppWidgetManager.getInstance(c);
+        SharedPreferences p = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
+        for (int id : ids(c, m, false)) {
+            try {
+                String saved = p.getString("size_" + id, "");
+                boolean wide = saved.matches("[1-9]\\d*x\\d+") && Integer.parseInt(saved.split("x")[0]) >= WIDE_DP;
+                RemoteViews v = new RemoteViews(c.getPackageName(), wide ? R.layout.widget_wide : R.layout.widget);
+                PendingIntent open = PendingIntent.getActivity(c, id, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+                stopwatchViews(c, v, open);
+                m.partiallyUpdateAppWidget(id, v);
+            } catch (RuntimeException e) {
+                log(c, "stopwatch partial #" + id + " failed " + e.getClass().getSimpleName() + " " + e.getMessage());
+            }
         }
     }
 
