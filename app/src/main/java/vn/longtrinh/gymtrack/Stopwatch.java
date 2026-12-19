@@ -27,7 +27,8 @@ final class Stopwatch {
     static final String PLAY = "sw_c_play", PAUSE = "sw_c_pause", STOP = "sw_c_stop";
     static final int PLAY_DEFAULT = 0, PAUSE_DEFAULT = 7, STOP_DEFAULT = 5;
     static final int[] COLORS = {0xFF3B82F6, 0xFF22C55E, 0xFF14B8A6, 0xFFA855F7, 0xFFEC4899, 0xFFEF4444, 0xFFF59E0B, 0xFF6B7280};
-    private static final String CHANNEL = "stopwatch";
+    /** A new channel id: the importance of an existing channel cannot be raised by the app, so the old low "stopwatch" channel is dropped. */
+    private static final String CHANNEL = "stopwatch_top";
     private static final int NOTE = 7001;
     /** The stopwatch stops by itself after this long, so a forgotten one doesn't run for days. */
     static final long MAX = 100L * 3600_000;
@@ -131,6 +132,17 @@ final class Stopwatch {
         else if (state(prefs(c)).equals("idle")) nm.cancel(NOTE);
     }
 
+    /** High importance so the stopwatch ranks above ordinary notifications, but silent: no sound or vibration. */
+    private static void makeChannel(NotificationManager nm, Store s) {
+        if (nm.getNotificationChannel("stopwatch") != null) nm.deleteNotificationChannel("stopwatch");
+        NotificationChannel channel = new NotificationChannel(CHANNEL, s.t("Stopwatch", "Đồng hồ bấm giờ"), NotificationManager.IMPORTANCE_HIGH);
+        channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        channel.setSound(null, null);
+        channel.enableVibration(false);
+        channel.setShowBadge(false);
+        nm.createNotificationChannel(channel);
+    }
+
     /** The notification for the current state, or null when idle or when the notification permission is missing. */
     static Notification build(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
@@ -141,9 +153,7 @@ final class Stopwatch {
         Store s = new Store(c);
         boolean run = state.equals("run");
         long el = elapsed(p);
-        NotificationChannel channel = new NotificationChannel(CHANNEL, s.t("Stopwatch", "Đồng hồ bấm giờ"), NotificationManager.IMPORTANCE_LOW);
-        channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-        nm.createNotificationChannel(channel);
+        makeChannel(nm, s);
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.notif_stopwatch);
         v.setChronometer(R.id.noteTime, SystemClock.elapsedRealtime() - el, null, run);
         v.setTextViewText(R.id.noteInfo, run ? s.t("Running", "Đang chạy") : s.t("Paused", "Tạm dừng"));
@@ -162,6 +172,8 @@ final class Stopwatch {
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
+                .setCategory("stopwatch")
+                .setWhen(System.currentTimeMillis())
                 .setShowWhen(false)
                 .setColor(color(p, PLAY, PLAY_DEFAULT))
                 .setContentIntent(PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));
@@ -175,14 +187,14 @@ final class Stopwatch {
                 .setColor(color(p, PLAY, PLAY_DEFAULT));
         lock.addAction(0, run ? s.t("Pause", "Tạm dừng") : s.t("Resume", "Chạy tiếp"), action(c, 1, "toggle"));
         lock.addAction(0, s.t("Stop", "Dừng"), action(c, 2, "stop"));
+        if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         b.setPublicVersion(lock.build());
         return b.build();
     }
 
     /** Placeholder shown for an instant if the service has to start while there is nothing to show. */
     static Notification placeholder(Context c) {
-        NotificationChannel channel = new NotificationChannel(CHANNEL, new Store(c).t("Stopwatch", "Đồng hồ bấm giờ"), NotificationManager.IMPORTANCE_LOW);
-        c.getSystemService(NotificationManager.class).createNotificationChannel(channel);
+        makeChannel(c.getSystemService(NotificationManager.class), new Store(c));
         return new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_stopwatch).build();
     }
 
