@@ -27,8 +27,8 @@ final class Stopwatch {
     static final String PLAY = "sw_c_play", PAUSE = "sw_c_pause", STOP = "sw_c_stop";
     static final int PLAY_DEFAULT = 0, PAUSE_DEFAULT = 7, STOP_DEFAULT = 5;
     static final int[] COLORS = {0xFF3B82F6, 0xFF22C55E, 0xFF14B8A6, 0xFFA855F7, 0xFFEC4899, 0xFFEF4444, 0xFFF59E0B, 0xFF6B7280};
-    /** A new channel id: the importance of an existing channel cannot be raised by the app, so the old low "stopwatch" channel is dropped. */
-    private static final String CHANNEL = "stopwatch_top";
+    /** A new channel id each time the importance changes: an app cannot change the importance of a channel that already exists. */
+    private static final String CHANNEL = "stopwatch_quiet";
     private static final int NOTE = 7001;
     /** The stopwatch stops by itself after this long, so a forgotten one doesn't run for days. */
     static final long MAX = 100L * 3600_000;
@@ -132,10 +132,12 @@ final class Stopwatch {
         else if (state(prefs(c)).equals("idle")) nm.cancel(NOTE);
     }
 
-    /** High importance so the stopwatch ranks above ordinary notifications, but silent: no sound or vibration. */
+    /** Default importance so it ranks above low ones and never pops up as a banner; silent: no sound or vibration. */
     private static void makeChannel(NotificationManager nm, Store s) {
-        if (nm.getNotificationChannel("stopwatch") != null) nm.deleteNotificationChannel("stopwatch");
-        NotificationChannel channel = new NotificationChannel(CHANNEL, s.t("Stopwatch", "Đồng hồ bấm giờ"), NotificationManager.IMPORTANCE_HIGH);
+        for (String old : new String[]{"stopwatch", "stopwatch_top"}) {
+            if (nm.getNotificationChannel(old) != null) nm.deleteNotificationChannel(old);
+        }
+        NotificationChannel channel = new NotificationChannel(CHANNEL, s.t("Stopwatch", "Đồng hồ bấm giờ"), NotificationManager.IMPORTANCE_DEFAULT);
         channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         channel.setSound(null, null);
         channel.enableVibration(false);
@@ -155,6 +157,7 @@ final class Stopwatch {
         long el = elapsed(p);
         makeChannel(nm, s);
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.notif_stopwatch);
+        v.setImageViewBitmap(R.id.noteDial, dial(c, el, run, color(p, PLAY, PLAY_DEFAULT)));
         v.setChronometer(R.id.noteTime, SystemClock.elapsedRealtime() - el, null, run);
         v.setTextViewText(R.id.noteInfo, run ? s.t("Running", "Đang chạy") : s.t("Paused", "Tạm dừng"));
         v.setTextViewText(R.id.noteToggleText, run ? s.t("Pause", "Tạm dừng") : s.t("Resume", "Chạy tiếp"));
@@ -190,6 +193,43 @@ final class Stopwatch {
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         b.setPublicVersion(lock.build());
         return b.build();
+    }
+
+    /** A round stopwatch face with a red second hand that points at the seconds of the elapsed time. */
+    private static Bitmap dial(Context c, long ms, boolean run, int accent) {
+        float density = c.getResources().getDisplayMetrics().density;
+        int px = Math.round(64 * density);
+        Bitmap b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(b);
+        float u = px / 64f;
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFF0F1322);
+        canvas.drawCircle(32 * u, 33 * u, 28 * u, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(3 * u);
+        p.setColor(run ? accent : 0xFF6B7280);
+        canvas.drawCircle(32 * u, 33 * u, 28 * u, p);
+        p.setStyle(Paint.Style.FILL);
+        canvas.drawRoundRect(29 * u, 1 * u, 35 * u, 5.5f * u, u, u, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.5f * u);
+        p.setColor(0xFF6B7280);
+        for (int i = 0; i < 12; i++) {
+            double a = Math.toRadians(i * 30);
+            float inner = i % 3 == 0 ? 20 : 23;
+            canvas.drawLine((float) (32 * u + Math.sin(a) * inner * u), (float) (33 * u - Math.cos(a) * inner * u),
+                    (float) (32 * u + Math.sin(a) * 25 * u), (float) (33 * u - Math.cos(a) * 25 * u), p);
+        }
+        double hand = Math.toRadians(ms / 1000 % 60 * 6);
+        p.setColor(run ? 0xFFF87171 : 0xFF9CA3AF);
+        p.setStrokeWidth(2.5f * u);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        canvas.drawLine(32 * u, 33 * u, (float) (32 * u + Math.sin(hand) * 19 * u), (float) (33 * u - Math.cos(hand) * 19 * u), p);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFFF3F4F6);
+        canvas.drawCircle(32 * u, 33 * u, 3 * u, p);
+        return b;
     }
 
     /** Placeholder shown for an instant if the service has to start while there is nothing to show. */
