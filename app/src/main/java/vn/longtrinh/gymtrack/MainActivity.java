@@ -221,7 +221,6 @@ public class MainActivity extends Activity {
         Context app = getApplicationContext();
         Weather.EXEC.execute(() -> {
             boolean ok = Weather.refresh(app, true);
-            Weather.refreshHomeCity(app);
             runOnUiThread(() -> {
                 GymWidget.updateAll(app);
                 render();
@@ -229,6 +228,11 @@ public class MainActivity extends Activity {
                     Store st = new Store(app);
                     Toast.makeText(app, ok ? st.t("Updated", "Đã cập nhật") : Weather.error(st), Toast.LENGTH_LONG).show();
                 }
+            });
+            // The other cities follow, so the phone's place shows without waiting for them.
+            Weather.refreshCities(app);
+            runOnUiThread(() -> {
+                if (!sliding) render();
             });
         });
     }

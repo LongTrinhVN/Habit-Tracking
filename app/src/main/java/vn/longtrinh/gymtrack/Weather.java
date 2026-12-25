@@ -507,6 +507,19 @@ final class Weather {
         }
     }
 
+    /** Blocking. Reloads every added city, so each tab is as fresh as the phone's place. */
+    static void refreshCities(Context c) {
+        JSONArray list = cities(c.getSharedPreferences("settings", Context.MODE_PRIVATE));
+        for (int i = 0; i < list.length(); i++) {
+            try {
+                JSONObject city = list.getJSONObject(i);
+                refreshCity(c, city.getDouble("lat"), city.getDouble("lon"));
+            } catch (Exception e) {
+                // A bad saved city is skipped; the others still load.
+            }
+        }
+    }
+
     /** Blocking. Loads the detail for one extra city and saves it. Returns "" when it worked, else an error code like w_error. */
     static String refreshCity(Context c, double lat, double lon) {
         SharedPreferences p = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
