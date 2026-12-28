@@ -872,6 +872,10 @@ public class MainActivity extends Activity {
                 .setNegativeButton(s.t("Cancel", "Huỷ"), null)
                 .create();
         dialog.show();
+        themeDialog(dialog);
+        int accent = RepeatPicker.accent(BG);
+        title.setBackgroundTintList(android.content.res.ColorStateList.valueOf(accent));
+        notes.setBackgroundTintList(android.content.res.ColorStateList.valueOf(accent));
         // Set here so that a mistake keeps the dialog open.
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String name = title.getText().toString().trim();
@@ -943,6 +947,18 @@ public class MainActivity extends Activity {
             Weather.EXEC.execute(() -> Cal.requestSync(app));
             changed();
         });
+    }
+
+    /** Gives a dialog the app's background colour and the matching accent, as picked under Appearance. */
+    private void themeDialog(AlertDialog dialog) {
+        android.graphics.drawable.GradientDrawable card = new android.graphics.drawable.GradientDrawable();
+        card.setColor(CARD);
+        card.setCornerRadius(dp(18));
+        dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(card, dp(16)));
+        int accent = RepeatPicker.accent(BG);
+        for (int which : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE}) {
+            dialog.getButton(which).setTextColor(accent);
+        }
     }
 
     /** One event is confirmed directly; several give a list with "All" on top to tick what to delete. */

@@ -2,7 +2,14 @@ package vn.longtrinh.gymtrack;
 
 import android.app.DatePickerDialog;
 import android.content.Context;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.text.Layout;
+import android.text.SpannableString;
+import android.text.style.AlignmentSpan;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -19,7 +26,11 @@ import java.util.function.Consumer;
 
 /** The three tabs of a new event: one time, repeating by the solar calendar, repeating by the lunar one. */
 final class RepeatPicker {
-    private static final int ACCENT = 0xFF3B82F6;
+    /** Accent and main-date colours, in the order of Store.BACKGROUNDS. */
+    private static final int[] ACCENTS = {0xFF3B82F6, 0xFF0EA5E9, 0xFF3B82F6, 0xFF10B981, 0xFFA855F7, 0xFFF97316};
+    private static final int[] MAINS = {0xFFF59E0B, 0xFFEAB308, 0xFFF59E0B, 0xFFEAB308, 0xFFF59E0B, 0xFFEAB308};
+    private static final int INK = 0xFF10131F, FAINT = 0x73FFFFFF;
+    private final int accent, main, cell, line;
 
     final LinearLayout view;
     final Repeat state;
@@ -36,10 +47,32 @@ final class RepeatPicker {
         this.c = c;
         this.s = s;
         this.modeChanged = modeChanged;
+        int bg = s.background("app_bg"), theme = indexOf(bg);
+        accent = ACCENTS[theme];
+        main = MAINS[theme];
+        cell = lighten(bg, 0.12f);
+        line = lighten(bg, 0.22f);
         state = new Repeat(day);
         month = YearMonth.from(day);
         view = column();
         draw();
+    }
+
+    private static int indexOf(int background) {
+        for (int i = 0; i < ACCENTS.length; i++) if (Store.BACKGROUNDS[i] == background) return i;
+        return 0;
+    }
+
+    static int accent(int background) {
+        return ACCENTS[indexOf(background)];
+    }
+
+    static int lighten(int color, float amount) {
+        int r = (color >> 16) & 255, g = (color >> 8) & 255, b = color & 255;
+        r += (int) ((255 - r) * amount);
+        g += (int) ((255 - g) * amount);
+        b += (int) ((255 - b) * amount);
+        return 0xFF000000 | r << 16 | g << 8 | b;
     }
 
     private void draw() {
@@ -48,7 +81,7 @@ final class RepeatPicker {
         boolean ranged = mode == Repeat.Mode.LUNAR || mode == Repeat.Mode.SOLAR && state.kind != Repeat.Kind.DAYS;
 
         LinearLayout tabs = row();
-        String[] names = {s.t("One time", "Một lần"), s.t("Solar repeat", "Lặp dương"), s.t("Lunar repeat", "Lặp âm")};
+        String[] names = {s.t("One time", "Một lần"), s.t("Solar", "Lặp dương"), s.t("Lunar", "Lặp âm")};
         for (Repeat.Mode m : Repeat.Mode.values()) {
             tabs.addView(chip(names[m.ordinal()], mode == m, () -> {
                 kinds[state.mode.ordinal()] = state.kind;
@@ -57,7 +90,7 @@ final class RepeatPicker {
                 state.kind = kinds[m.ordinal()];
                 state.end = ends[m.ordinal()];
                 modeChanged.accept(m != Repeat.Mode.ONCE);
-            }, 10), weight());
+            }, 10), tall());
         }
         view.addView(tabs);
 
@@ -114,12 +147,12 @@ final class RepeatPicker {
         boolean lunar = state.mode == Repeat.Mode.LUNAR;
         Repeat.Kind[] list = lunar ? new Repeat.Kind[]{Repeat.Kind.MONTH, Repeat.Kind.YEAR} : Repeat.Kind.values();
         for (Repeat.Kind k : list) {
-            String name = k == Repeat.Kind.WEEK ? s.t("Weekdays", "Theo thứ") : k == Repeat.Kind.MONTH ? s.t("Monthly", "Tháng")
+            String name = k == Repeat.Kind.WEEK ? s.t("Weekly", "Theo thứ") : k == Repeat.Kind.MONTH ? s.t("Monthly", "Tháng")
                     : k == Repeat.Kind.YEAR ? s.t("Yearly", "Năm") : s.t("Dates", "Từng ngày");
             row.addView(chip(name, state.kind == k, () -> {
                 state.kind = k;
                 state.end = null;
-            }, 8), weight());
+            }, 8), tall());
         }
         view.addView(row, spaced());
     }
@@ -164,6 +197,7 @@ final class RepeatPicker {
         head.addView(chip("‹", false, () -> month = month.minusMonths(1), 6));
         TextView name = label(month.getMonthValue() + "/" + month.getYear(), 15);
         name.setGravity(Gravity.CENTER);
+        name.setTextColor(accent);
         head.addView(name, weight());
         head.addView(chip("›", false, () -> month = month.plusMonths(1), 6));
         view.addView(head, spaced());
@@ -171,6 +205,7 @@ final class RepeatPicker {
         List<View> cells = new ArrayList<>();
         for (String w : weekdayNames()) {
             TextView t = label(w, 11);
+            if (cells.size() == 6) t.setTextColor(0xFFFF8A8A);
             t.setGravity(Gravity.CENTER);
             cells.add(t);
         }
@@ -181,11 +216,14 @@ final class RepeatPicker {
             int solarKey = d.getMonthValue() * 100 + d.getDayOfMonth(), lunarKey = l[1] * 100 + l[0];
             boolean on = state.kind == Repeat.Kind.DAYS ? state.days.contains(d)
                     : lunar ? state.lunarYearDays.contains(lunarKey) : state.yearDays.contains(solarKey);
-            cells.add(chip(i + "\n" + Lunar.label(d), on, () -> {
+            TextView day = chip("", on, () -> {
                 if (state.kind == Repeat.Kind.DAYS) flip(state.days, d);
                 else if (lunar) flip(state.lunarYearDays, lunarKey);
                 else flip(state.yearDays, solarKey);
-            }, 3));
+            }, 3);
+            day.setMaxLines(2);
+            day.setText(dayText(i, Lunar.label(d), lunar, on));
+            cells.add(day);
         }
         grid(cells);
 
@@ -197,6 +235,21 @@ final class RepeatPicker {
             for (int x : lunar ? state.lunarYearDays : state.yearDays) picked.add(x % 100 + "/" + x / 100 + (lunar ? s.t(" lunar", " âm") : ""));
         }
         view.addView(label(s.t("Picked: ", "Đã chọn: ") + String.join(", ", picked), 13), spaced());
+    }
+
+    /** The solar day large on top, the lunar one small at the lower right; the calendar in use is the bright one. */
+    private CharSequence dayText(int solar, String lunarDay, boolean lunar, boolean on) {
+        SpannableString text = new SpannableString(solar + "\n" + lunarDay + " ");
+        int split = String.valueOf(solar).length() + 1;
+        int top = on ? INK : lunar ? FAINT : main, bottom = on ? INK : lunar ? main : FAINT;
+        text.setSpan(new RelativeSizeSpan(1.3f), 0, split, 0);
+        text.setSpan(new ForegroundColorSpan(top), 0, split, 0);
+        text.setSpan(new StyleSpan(lunar ? Typeface.NORMAL : Typeface.BOLD), 0, split, 0);
+        text.setSpan(new RelativeSizeSpan(0.8f), split, text.length(), 0);
+        text.setSpan(new ForegroundColorSpan(bottom), split, text.length(), 0);
+        text.setSpan(new StyleSpan(lunar ? Typeface.BOLD : Typeface.NORMAL), split, text.length(), 0);
+        text.setSpan(new AlignmentSpan.Standard(Layout.Alignment.ALIGN_OPPOSITE), split, text.length(), 0);
+        return text;
     }
 
     private void endRow() {
@@ -289,13 +342,15 @@ final class RepeatPicker {
         TextView t = label(text, 13);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(3), dp(padding), dp(3), dp(padding));
+        t.setMaxLines(1);
         GradientDrawable shape = new GradientDrawable();
         shape.setCornerRadius(dp(8));
         if (on) {
-            shape.setColor(ACCENT);
-            t.setTextColor(0xFFFFFFFF);
+            shape.setColor(accent);
+            t.setTextColor(INK);
         } else {
-            shape.setStroke(dp(1), 0x55888888);
+            shape.setColor(cell);
+            shape.setStroke(dp(1), line);
         }
         t.setBackground(shape);
         t.setSelected(on);
@@ -331,6 +386,13 @@ final class RepeatPicker {
     private LinearLayout.LayoutParams weight() {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
         lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+        return lp;
+    }
+
+    /** Like weight(), and as tall as the tallest button in the row. */
+    private LinearLayout.LayoutParams tall() {
+        LinearLayout.LayoutParams lp = weight();
+        lp.height = -1;
         return lp;
     }
 
