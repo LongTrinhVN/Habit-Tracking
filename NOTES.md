@@ -25,6 +25,8 @@ Version: the number in the `VERSION` file is the release name. A big update rais
 | `MoveReceiver.java` | Weather reload after the phone has moved |
 | `SwipeLayout.java` | Swiping between months and years |
 
+- `Repeat.java` / `RepeatPicker.java`: the One time / Solar repeat / Lunar repeat tabs of a new event.
+
 ## Updating and signing
 - Repository secrets `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD` hold the fixed signing key (PKCS12, alias `gymtrack`). Never commit the key.
 - A push to `main` publishes a release (only when the secrets exist). Obtainium watches the releases and updates the phone.
@@ -43,6 +45,8 @@ Version: the number in the `VERSION` file is the release name. A big update rais
 - Weather source: Visual Crossing's hourly rain chance looked coarse in time on one check (the same percent repeated over several hours), and it is not known whether an hour's value covers that hour or the one before. In one comparison it matched the sky and other apps better than Open-Meteo, which is only one sample; compare it with the real weather. The free plan allows 1,000 records a day, and one reload of the weather counts as one record. The terms ask apps to show "Weather data provided by Visual Crossing Weather" with a link: it is shown in the app, not on the widget.
 - Weather: needs the network. The background refresh is approximate: Android may shift it to save battery, and 15 minutes is its shortest interval. Without "allow all the time" location, the widget uses the last place the system knew. The place name uses Android's own geocoder, which some phones do not have.
 - Android 11 and later cannot grant "allow all the time" from a dialog: the app opens the settings page for it.
+- Lunar repeats, picked single dates and clamped month ends are written as single events: with no end date, 30 years ahead for yearly and 10 for monthly. They are not topped up afterwards.
+- Events of one repeat choice share a `#gt-series:` line at the end of their description, used by "Whole series" delete.
 
 ## Detailed behaviour
 - Several tracks, each with its own colour; each widget shows one chosen track

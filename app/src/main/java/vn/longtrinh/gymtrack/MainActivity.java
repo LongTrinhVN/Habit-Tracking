@@ -848,7 +848,16 @@ public class MainActivity extends Activity {
             calendar.setSelection(pick);
         }
         box.addView(title);
-        box.addView(notes);
+        // Repeat tabs are only for new events; an existing one is edited as a single date.
+        RepeatPicker picker = null;
+        if (edit == null) {
+            picker = new RepeatPicker(this, s, day, repeating -> {
+                if (repeating) allDay.setChecked(true);
+            });
+            box.addView(picker.view, top(8));
+        }
+        RepeatPicker repeat = picker;
+        box.addView(notes, top(8));
         box.addView(allDay, top(8));
         box.addView(times, top(4));
         box.addView(alert, top(8));
@@ -857,7 +866,7 @@ public class MainActivity extends Activity {
         scrollBox.addView(box);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle((edit == null ? s.t("New event", "Sự kiện mới") : s.t("Edit event", "Sửa sự kiện")) + " · " + day.format(DATE))
+                .setTitle(edit == null ? s.t("New event", "Sự kiện mới") : s.t("Edit event", "Sửa sự kiện") + " · " + day.format(DATE))
                 .setView(scrollBox)
                 .setPositiveButton(s.t("Save", "Lưu"), null)
                 .setNegativeButton(s.t("Cancel", "Huỷ"), null)
@@ -876,10 +885,47 @@ public class MainActivity extends Activity {
                 return;
             }
             int minutes = alertValues.get(alert.getSelectedItemPosition());
+            if (repeat != null && repeat.state.mode != Repeat.Mode.ONCE) {
+                Repeat.Plan plan = repeat.state.plan();
+                if (plan.rules.isEmpty() && plan.singles.isEmpty()) {
+                    Toast.makeText(this, s.t("No date falls in this range.", "Không có ngày nào trong khoảng này."), Toast.LENGTH_LONG).show();
+                    return;
+                }
+                if (plan.singles.size() > Repeat.MAX_SINGLES) {
+                    Toast.makeText(this, s.t("Too many events. Pick fewer days or a shorter range.",
+                            "Quá nhiều sự kiện. Hãy chọn ít ngày hơn hoặc khoảng ngắn hơn."), Toast.LENGTH_LONG).show();
+                    return;
+                }
+                Cal.Calendar target = calendars.get(calendar.getSelectedItemPosition());
+                android.content.SharedPreferences.Editor keep = s.prefs.edit().putLong("ev_cal", target.id);
+                if (!whole) keep.putInt("ev_reminder", minutes);
+                keep.apply();
+                dialog.dismiss();
+                Context app = getApplicationContext();
+                String memo = notes.getText().toString();
+                Weather.EXEC.execute(() -> {
+                    String error = null;
+                    try {
+                        Cal.insertRepeat(app, target, name, memo, plan, whole, start[0], end[0], minutes);
+                    } catch (Exception ex) {
+                        error = String.valueOf(ex.getMessage());
+                    }
+                    Cal.requestSync(app);
+                    String failed = error;
+                    runOnUiThread(() -> {
+                        if (failed != null) {
+                            Toast.makeText(app, s.t("Couldn't save the event: ", "Không lưu được sự kiện: ") + failed, Toast.LENGTH_LONG).show();
+                        }
+                        changed();
+                    });
+                });
+                return;
+            }
+            LocalDate when = repeat == null ? day : repeat.state.from;
             try {
                 if (edit == null) {
                     Cal.Calendar target = calendars.get(calendar.getSelectedItemPosition());
-                    if (Cal.insert(this, target, name, notes.getText().toString(), day, whole, start[0], end[0], minutes) < 0) {
+                    if (Cal.insert(this, target, name, notes.getText().toString(), when, whole, start[0], end[0], minutes) < 0) {
                         throw new IllegalStateException("not saved");
                     }
                     android.content.SharedPreferences.Editor remember = s.prefs.edit().putLong("ev_cal", target.id);
@@ -944,17 +990,43 @@ public class MainActivity extends Activity {
 
     private void deleteConfirm(List<Cal.Event> picked) {
         boolean repeating = false;
-        for (Cal.Event e : picked) repeating |= Cal.detail(this, e.id).recurring;
+        List<Cal.Detail> details = new ArrayList<>();
+        for (Cal.Event e : picked) {
+            Cal.Detail d = Cal.detail(this, e.id);
+            details.add(d);
+            repeating |= d.recurring || !d.series.isEmpty();
+        }
         String message = picked.size() == 1
                 ? s.t("Delete \"" + picked.get(0).title + "\"?", "Xoá \"" + picked.get(0).title + "\"?")
                 : s.t("Delete " + picked.size() + " events?", "Xoá " + picked.size() + " sự kiện?");
-        if (repeating) message += "\n" + s.t("A repeating event is deleted on every date.", "Sự kiện lặp lại sẽ bị xoá ở mọi ngày.");
-        confirm(message, () -> {
-            for (Cal.Event e : picked) Cal.delete(this, e.id);
-            Context app = getApplicationContext();
-            Weather.EXEC.execute(() -> Cal.requestSync(app));
-            changed();
-        });
+        if (!repeating) {
+            confirm(message, () -> deleteEvents(picked, details, false));
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(message)
+                .setMessage(s.t("Some of these repeat.", "Có sự kiện lặp lại."))
+                .setPositiveButton(s.t("This date only", "Chỉ ngày này"), (x, w) -> deleteEvents(picked, details, false))
+                .setNegativeButton(s.t("Whole series", "Cả chuỗi"), (x, w) -> deleteEvents(picked, details, true))
+                .setNeutralButton(s.t("Cancel", "Huỷ"), null)
+                .show();
+    }
+
+    private void deleteEvents(List<Cal.Event> picked, List<Cal.Detail> details, boolean wholeSeries) {
+        try {
+            for (int i = 0; i < picked.size(); i++) {
+                Cal.Event e = picked.get(i);
+                Cal.Detail d = details.get(i);
+                if (wholeSeries && !d.series.isEmpty()) Cal.deleteSeries(this, d.series);
+                else if (!wholeSeries && d.recurring) Cal.cancelOccurrence(this, e);
+                else Cal.delete(this, e.id);
+            }
+        } catch (Exception ex) {
+            Toast.makeText(this, s.t("Couldn't delete: ", "Không xoá được: ") + ex.getMessage(), Toast.LENGTH_LONG).show();
+        }
+        Context app = getApplicationContext();
+        Weather.EXEC.execute(() -> Cal.requestSync(app));
+        changed();
     }
 
     /** Which place the home weather card shows: 0 is the phone's location, 1 and up are the added cities. */

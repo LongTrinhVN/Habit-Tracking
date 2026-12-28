@@ -2,6 +2,7 @@ package vn.longtrinh.gymtrack;
 
 import android.Manifest;
 import android.accounts.Account;
+import android.content.ContentProviderOperation;
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
@@ -60,7 +61,12 @@ final class Cal {
         String notes = "";
         boolean recurring;
         int reminder = -1;
+        /** Shared by the events that one repeat choice created, empty otherwise. */
+        String series = "";
     }
+
+    /** A line at the end of the notes that ties the events of one repeat choice together. */
+    private static final String SERIES = "#gt-series:";
 
     static boolean canRead(Context c) {
         return c.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED;
@@ -152,6 +158,11 @@ final class Cal {
             if (q != null && q.moveToFirst()) {
                 d.notes = q.getString(0) == null ? "" : q.getString(0);
                 d.recurring = (q.getString(1) != null && !q.getString(1).isEmpty()) || (q.getString(2) != null && !q.getString(2).isEmpty());
+                int mark = d.notes.lastIndexOf(SERIES);
+                if (mark >= 0) {
+                    d.series = d.notes.substring(mark + SERIES.length()).trim();
+                    d.notes = d.notes.substring(0, mark).trim();
+                }
             }
         } catch (Exception ignored) {
             // Leave the defaults.
@@ -274,6 +285,8 @@ final class Cal {
     }
 
     static void update(Context c, Event e, String title, String notes, boolean allDay, LocalTime start, LocalTime end, int reminder) {
+        String series = detail(c, e.id).series;
+        if (!series.isEmpty()) notes = withSeries(notes, series);
         ContentValues v = values(title, notes, e.first, allDay, start, end);
         c.getContentResolver().update(ContentUris.withAppendedId(Events.CONTENT_URI, e.id), v, null, null);
         c.getContentResolver().delete(Reminders.CONTENT_URI, Reminders.EVENT_ID + "=?", new String[]{String.valueOf(e.id)});
@@ -282,6 +295,70 @@ final class Cal {
 
     static void delete(Context c, long eventId) {
         c.getContentResolver().delete(ContentUris.withAppendedId(Events.CONTENT_URI, eventId), null, null);
+    }
+
+    private static String withSeries(String notes, String series) {
+        return (notes.isEmpty() ? "" : notes + "\n") + SERIES + series;
+    }
+
+    /** Writes everything one repeat choice asks for, all with the same colour. Blocking; throws when Android refuses. */
+    static void insertRepeat(Context c, Calendar cal, String title, String notes, Repeat.Plan plan, boolean allDay,
+                             LocalTime start, LocalTime end, int reminder) throws Exception {
+        String marked = withSeries(notes, Long.toString(System.currentTimeMillis(), 36));
+        Integer key = nextColorKey(c, cal);
+        List<ContentValues> events = new ArrayList<>();
+        for (Repeat.Rule rule : plan.rules) {
+            ContentValues v = values(title, marked, rule.first, allDay, start, end);
+            long length = v.getAsLong(Events.DTEND) - v.getAsLong(Events.DTSTART);
+            v.remove(Events.DTEND);
+            v.put(Events.DURATION, allDay ? "P1D" : "PT" + length / 1000 + "S");
+            String rrule = rule.rrule;
+            if (plan.last != null) {
+                rrule += ";UNTIL=" + (allDay ? Repeat.untilText(plan.last) : java.time.format.DateTimeFormatter
+                        .ofPattern("yyyyMMdd'T'HHmmss'Z'").format(plan.last.atTime(23, 59, 59)
+                                .atZone(ZoneId.systemDefault()).withZoneSameInstant(ZoneOffset.UTC)));
+            }
+            v.put(Events.RRULE, rrule);
+            events.add(v);
+        }
+        for (LocalDate day : plan.singles) events.add(values(title, marked, day, allDay, start, end));
+
+        ArrayList<ContentProviderOperation> ops = new ArrayList<>();
+        for (int i = 0; i < events.size(); i++) {
+            ContentValues v = events.get(i);
+            v.put(Events.CALENDAR_ID, cal.id);
+            if (key != null) v.put(Events.EVENT_COLOR_KEY, key);
+            int at = ops.size();
+            ops.add(ContentProviderOperation.newInsert(Events.CONTENT_URI).withValues(v).build());
+            if (reminder >= 0) {
+                ops.add(ContentProviderOperation.newInsert(Reminders.CONTENT_URI)
+                        .withValueBackReference(Reminders.EVENT_ID, at)
+                        .withValue(Reminders.MINUTES, reminder)
+                        .withValue(Reminders.METHOD, Reminders.METHOD_ALERT).build());
+            }
+            if (ops.size() >= 100 || i == events.size() - 1) {
+                c.getContentResolver().applyBatch(CalendarContract.AUTHORITY, ops);
+                ops = new ArrayList<>();
+            }
+        }
+    }
+
+    /** Deletes every event of one repeat choice. */
+    static void deleteSeries(Context c, String series) {
+        List<Long> ids = new ArrayList<>();
+        try (Cursor q = c.getContentResolver().query(Events.CONTENT_URI, new String[]{Events._ID},
+                Events.DESCRIPTION + " LIKE ? AND " + Events.DELETED + "=0", new String[]{"%" + SERIES + series}, null)) {
+            while (q != null && q.moveToNext()) ids.add(q.getLong(0));
+        }
+        for (long id : ids) delete(c, id);
+    }
+
+    /** Removes one date of a repeating event and keeps the rest. */
+    static void cancelOccurrence(Context c, Event e) {
+        ContentValues v = new ContentValues();
+        v.put(Events.ORIGINAL_INSTANCE_TIME, e.begin);
+        v.put(Events.STATUS, Events.STATUS_CANCELED);
+        c.getContentResolver().insert(ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, e.id), v);
     }
 
     private static ContentValues values(String title, String notes, LocalDate day, boolean allDay, LocalTime start, LocalTime end) {
