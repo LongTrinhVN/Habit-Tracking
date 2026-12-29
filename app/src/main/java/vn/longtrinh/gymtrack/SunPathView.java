@@ -57,9 +57,10 @@ final class SunPathView extends View {
     protected void onDraw(Canvas c) {
         float w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0 || sunset <= sunrise) return;
-        float band = dp(22);
+        boolean mini = w < dp(160);
+        float band = dp(mini ? 15 : 22);
         float hy = h - band;
-        float cx = w / 2f, rx = w / 2f - dp(14), ry = hy - dp(10);
+        float cx = w / 2f, rx = w / 2f - dp(mini ? 10 : 14), ry = hy - dp(mini ? 6 : 10);
         if (ry <= 0 || rx <= 0) return;
         boolean day = now >= sunrise && now <= sunset;
         float prog = day ? (float) (now - sunrise) / (sunset - sunrise) : 0f;
@@ -105,27 +106,29 @@ final class SunPathView extends View {
         // sun, or moon waiting at the end of the arc
         float t = day ? prog : (now < sunrise ? 0f : 1f);
         float sx = px(cx, rx, t), sy = day ? py(hy, ry, t) : hy;
-        float glow = dp(20);
+        float glow = dp(mini ? 13 : 20);
         p.setStyle(Paint.Style.FILL);
         p.setShader(new RadialGradient(sx, sy, glow, day ? new int[]{0xF2FFF0AA, 0x00FFDC78} : new int[]{0xB3DCE6FF, 0x00DCE6FF},
                 null, Shader.TileMode.CLAMP));
         c.drawCircle(sx, sy, glow, p);
         p.setShader(null);
         p.setColor(day ? 0xFFFFF3B0 : 0xFFE8EEFC);
-        c.drawCircle(sx, sy, dp(6), p);
+        c.drawCircle(sx, sy, dp(mini ? 4 : 6), p);
 
         // texts in the horizon band
         p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        p.setTextSize(dp(12));
-        float base = h - dp(6);
+        p.setTextSize(dp(mini ? 10 : 12));
+        float base = h - dp(mini ? 3 : 6);
         p.setTextAlign(Paint.Align.LEFT);
         p.setColor(0xFFFDE68A);
-        c.drawText("↑ " + riseText, dp(8), base, p);
+        c.drawText(riseText, dp(mini ? 2 : 8), base, p);
         p.setTextAlign(Paint.Align.RIGHT);
         p.setColor(0xFFFDBA74);
-        c.drawText("↓ " + setText, w - dp(8), base, p);
-        p.setTextAlign(Paint.Align.CENTER);
-        p.setColor(0xFFFFFFFF);
-        c.drawText(caption, cx, base, p);
+        c.drawText(setText, w - dp(mini ? 2 : 8), base, p);
+        if (!caption.isEmpty()) {
+            p.setTextAlign(Paint.Align.CENTER);
+            p.setColor(0xFFFFFFFF);
+            c.drawText(caption, cx, base, p);
+        }
     }
 }

@@ -382,8 +382,7 @@ final class WeatherScreen {
         if (sunrise > 0 && sunset > 0) {
             LinearLayout.LayoutParams sunLp = new LinearLayout.LayoutParams(-1, dp(96));
             sunLp.topMargin = dp(8);
-            sky.addView(new SunPathView(act, now, sunrise, sunset, Weather.clock(sunrise, tz), Weather.clock(sunset, tz),
-                    SunPathView.caption(now, sunrise, sunset, "vi".equals(s.prefs.getString("lang", "en")))), sunLp);
+            sky.addView(new SunPathView(act, now, sunrise, sunset, "↑ " + Weather.clock(sunrise, tz), "↓ " + Weather.clock(sunset, tz), ""), sunLp);
         }
 
         // Frosted mini stat pills from the current hour
