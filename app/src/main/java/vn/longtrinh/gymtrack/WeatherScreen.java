@@ -5,6 +5,9 @@ import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -95,6 +98,53 @@ final class WeatherScreen {
         g.setColor(color);
         g.setCornerRadius(dp(radius));
         return g;
+    }
+
+    private TextView glassChip(String value) {
+        TextView t = tv(value, 12, 0xFFF8FAFC, true);
+        GradientDrawable g = round(0x2EFFFFFF, 14);
+        g.setStroke(dp(1), 0x4DFFFFFF);
+        t.setBackground(g);
+        t.setPadding(dp(10), dp(4), dp(10), dp(4));
+        return t;
+    }
+
+    private View sunArcView(long now, long sunrise, long sunset, boolean night) {
+        return new View(act) {
+            private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final RectF oval = new RectF();
+
+            @Override
+            protected void onDraw(Canvas c) {
+                float pad = dp(6);
+                float r = Math.min((getWidth() - pad * 2) / 2f, getHeight() - pad * 2);
+                if (r <= 0) return;
+                float cx = getWidth() / 2f;
+                float cy = getHeight() - pad;
+                oval.set(cx - r, cy - r, cx + r, cy + r);
+
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeCap(Paint.Cap.ROUND);
+                p.setStrokeWidth(dp(2));
+                p.setColor(0x55FFFFFF);
+                c.drawArc(oval, 180, 180, false, p);
+
+                float prog;
+                if (night) prog = now >= sunset ? 1f : 0f;
+                else prog = Math.max(0f, Math.min(1f, (float) (now - sunrise) / (sunset - sunrise)));
+
+                if (prog > 0f) {
+                    p.setColor(0xFFFDE68A);
+                    c.drawArc(oval, 180, 180f * prog, false, p);
+                }
+                double rad = Math.toRadians(180 + 180f * prog);
+                float sx = cx + (float) Math.cos(rad) * r;
+                float sy = cy + (float) Math.sin(rad) * r;
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(night ? 0xFFE2E8F0 : 0xFFFFF3B0);
+                c.drawCircle(sx, sy, dp(4), p);
+            }
+        };
     }
 
     private TextView tv(String value, float size, int color, boolean bold) {
@@ -369,9 +419,44 @@ final class WeatherScreen {
         sky.setPadding(dp(14), dp(12), dp(14), dp(12));
         sky.addView(head);
         if (sunrise > 0 && sunset > 0) {
-            sky.addView(tv("🌅 " + Weather.clock(sunrise, tz) + "   🌇 " + Weather.clock(sunset, tz), 15, 0xFFFFFFFF, true), top(8));
+            LinearLayout sunRow = row();
+            sunRow.addView(tv("🌅 " + Weather.clock(sunrise, tz), 13, 0xFFF8FAFC, true));
+            View arc = sunArcView(now, sunrise, sunset, night);
+            LinearLayout.LayoutParams arcLp = new LinearLayout.LayoutParams(dp(64), dp(34));
+            arcLp.leftMargin = dp(8);
+            arcLp.rightMargin = dp(8);
+            sunRow.addView(arc, arcLp);
+            sunRow.addView(tv("🌇 " + Weather.clock(sunset, tz), 13, 0xFFF8FAFC, true));
+            sky.addView(sunRow, top(8));
         }
-        View skyCard = WeatherBackground.wrap(act, sky, kind, night, 16);
+
+        // Frosted mini stat pills from the current hour
+        JSONArray hoursArr = d.optJSONArray("hours");
+        JSONArray curHour = null;
+        if (hoursArr != null) {
+            for (int i = 0; i < hoursArr.length(); i++) {
+                JSONArray h = hoursArr.optJSONArray(i);
+                if (h != null && h.optLong(0) + 3600 > now) {
+                    curHour = h;
+                    break;
+                }
+            }
+        }
+        if (curHour != null) {
+            LinearLayout pills = row();
+            LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-2, -2);
+            gap.rightMargin = dp(6);
+            pills.addView(glassChip("💧 " + fmt(curHour.optInt(2, MISSING), "%")), gap);
+            LinearLayout.LayoutParams gap2 = new LinearLayout.LayoutParams(-2, -2);
+            gap2.rightMargin = dp(6);
+            pills.addView(glassChip("💨 " + fmt(curHour.optInt(3, MISSING), " km/h")), gap2);
+            pills.addView(glassChip(s.t("RH ", "Ẩm ") + fmt(curHour.optInt(4, MISSING), "%")));
+            sky.addView(pills, top(10));
+        }
+
+        boolean golden = !night && sunrise > 0 && sunset > 0
+                && (Math.abs(now - sunrise) < 4500L || Math.abs(now - sunset) < 4500L);
+        View skyCard = WeatherBackground.wrap(act, sky, kind, night, golden, 16);
         swipeCities(skyCard);
         page.addView(skyCard, top(14));
 
