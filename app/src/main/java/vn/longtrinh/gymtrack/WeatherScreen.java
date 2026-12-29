@@ -5,9 +5,6 @@ import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -107,44 +104,6 @@ final class WeatherScreen {
         t.setBackground(g);
         t.setPadding(dp(10), dp(4), dp(10), dp(4));
         return t;
-    }
-
-    private View sunArcView(long now, long sunrise, long sunset, boolean night) {
-        return new View(act) {
-            private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            private final RectF oval = new RectF();
-
-            @Override
-            protected void onDraw(Canvas c) {
-                float pad = dp(6);
-                float r = Math.min((getWidth() - pad * 2) / 2f, getHeight() - pad * 2);
-                if (r <= 0) return;
-                float cx = getWidth() / 2f;
-                float cy = getHeight() - pad;
-                oval.set(cx - r, cy - r, cx + r, cy + r);
-
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeCap(Paint.Cap.ROUND);
-                p.setStrokeWidth(dp(2));
-                p.setColor(0x55FFFFFF);
-                c.drawArc(oval, 180, 180, false, p);
-
-                float prog;
-                if (night) prog = now >= sunset ? 1f : 0f;
-                else prog = Math.max(0f, Math.min(1f, (float) (now - sunrise) / (sunset - sunrise)));
-
-                if (prog > 0f) {
-                    p.setColor(0xFFFDE68A);
-                    c.drawArc(oval, 180, 180f * prog, false, p);
-                }
-                double rad = Math.toRadians(180 + 180f * prog);
-                float sx = cx + (float) Math.cos(rad) * r;
-                float sy = cy + (float) Math.sin(rad) * r;
-                p.setStyle(Paint.Style.FILL);
-                p.setColor(night ? 0xFFE2E8F0 : 0xFFFFF3B0);
-                c.drawCircle(sx, sy, dp(4), p);
-            }
-        };
     }
 
     private TextView tv(String value, float size, int color, boolean bold) {
@@ -421,15 +380,10 @@ final class WeatherScreen {
         sky.setPadding(dp(14), dp(12), dp(14), dp(12));
         sky.addView(head);
         if (sunrise > 0 && sunset > 0) {
-            LinearLayout sunRow = row();
-            sunRow.addView(tv("↑ " + Weather.clock(sunrise, tz), 13, 0xFFFDE68A, true));
-            View arc = sunArcView(now, sunrise, sunset, night);
-            LinearLayout.LayoutParams arcLp = new LinearLayout.LayoutParams(dp(64), dp(34));
-            arcLp.leftMargin = dp(8);
-            arcLp.rightMargin = dp(8);
-            sunRow.addView(arc, arcLp);
-            sunRow.addView(tv("↓ " + Weather.clock(sunset, tz), 13, 0xFFFDBA74, true));
-            sky.addView(sunRow, top(8));
+            LinearLayout.LayoutParams sunLp = new LinearLayout.LayoutParams(-1, dp(96));
+            sunLp.topMargin = dp(8);
+            sky.addView(new SunPathView(act, now, sunrise, sunset, Weather.clock(sunrise, tz), Weather.clock(sunset, tz),
+                    SunPathView.caption(now, sunrise, sunset, "vi".equals(s.prefs.getString("lang", "en")))), sunLp);
         }
 
         // Frosted mini stat pills from the current hour

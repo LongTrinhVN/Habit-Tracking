@@ -1238,7 +1238,15 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams sunGap = new LinearLayout.LayoutParams(-2, -2);
                 sunGap.leftMargin = dp(6);
                 sun.addView(down, sunGap);
+                TextView left = text(SunPathView.caption(now, w.sunrise, w.sunset, "vi".equals(s.prefs.getString("lang", "en"))), 12, 0xFFFFFFFF, true);
+                GradientDrawable lg = round(0x2EFFFFFF, 12);
+                lg.setStroke(dp(1), 0x40FFFFFF);
+                left.setBackground(lg);
+                left.setPadding(dp(9), dp(2), dp(9), dp(2));
                 mid.addView(sun, top(4));
+                LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(-2, -2);
+                leftLp.topMargin = dp(4);
+                mid.addView(left, leftLp);
             }
         } else {
             String hint = homeTab > 0 ? s.t("Tap to load this city's weather", "Chạm để tải thời tiết thành phố này") : Weather.error(s);
