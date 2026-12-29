@@ -25,7 +25,7 @@ final class WeatherBackground extends View {
     // Multi-stop sky palettes: {top, mid, bottom} for day and night.
     private static final int[][][] SKY_GRAD = {
             {{0xFF1D5EA8, 0xFF4A96D6, 0xFF9FD0F2}, {0xFF070D21, 0xFF13224A, 0xFF263D6E}}, // clear
-            {{0xFF4A627C, 0xFF6B849C, 0xFFAABCCB}, {0xFF121B28, 0xFF1F2B3D, 0xFF334459}}, // cloud
+            {{0xFF3A6FB0, 0xFF6C9DCB, 0xFFBBD3E8}, {0xFF121B28, 0xFF1F2B3D, 0xFF334459}}, // cloud
             {{0xFF1E2A3B, 0xFF33485E, 0xFF587185}, {0xFF0D1420, 0xFF182233, 0xFF28374D}}, // rain
             {{0xFF111624, 0xFF232D42, 0xFF3D4B63}, {0xFF080C16, 0xFF121A2B, 0xFF232D45}}, // thunder
             {{0xFF5A7696, 0xFF89A7C4, 0xFFCFE0F0}, {0xFF1A2538, 0xFF2A3B54, 0xFF4B607A}}, // snow
@@ -35,6 +35,8 @@ final class WeatherBackground extends View {
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path boltPath = new Path();
+    private final Path cloudPath = new Path();
+    private final android.graphics.RectF cloudBase = new android.graphics.RectF();
     private final Random rnd = new Random();
     private final float density;
     private final String kind;
@@ -66,6 +68,12 @@ final class WeatherBackground extends View {
         this.kind = kind == null ? "cloud" : kind;
         this.night = night;
         this.golden = golden && !night;
+    }
+
+    /** True within about 75 minutes of sunrise or sunset: the sky turns golden. */
+    static boolean isGolden(long now, long sunrise, long sunset, boolean night) {
+        return !night && sunrise > 0 && sunset > 0
+                && (Math.abs(now - sunrise) < 4500L || Math.abs(now - sunset) < 4500L);
     }
 
     /** Wraps content in a rounded sky. */
@@ -111,6 +119,7 @@ final class WeatherBackground extends View {
 
         // Cached sky gradient shader
         if (golden && (kind.equals("clear") || kind.equals("cloud"))) {
+            // golden hour
             skyShader = new LinearGradient(0, 0, 0, h, GOLDEN_SKY,
                     new float[]{0f, 0.45f, 0.80f, 1f}, Shader.TileMode.CLAMP);
         } else {
@@ -217,28 +226,23 @@ final class WeatherBackground extends View {
     }
 
     private void drawCloud(Canvas c, float x, float y, float s, boolean back) {
-        int topCol, botCol;
+        int col;
         boolean dark = kind.equals("rain") || kind.equals("thunder") || kind.equals("storm");
-        if (dark) {
-            topCol = back ? 0x388296AF : 0x7A162030;
-            botCol = back ? 0x101E2836 : 0x18101622;
-        } else if (golden) {
-            topCol = back ? 0x55FFD2A5 : 0x66FFE0BD;
-            botCol = 0x1CA05064;
-        } else if (night) {
-            topCol = back ? 0x1C9AB2D4 : 0x28B8CCE8;
-            botCol = 0x0A10182B;
-        } else {
-            topCol = back ? 0x5CFFFFFF : 0x80FFFFFF;
-            botCol = back ? 0x12CBE0F5 : 0x1FC0D8F0;
-        }
+        if (dark) col = back ? 0x448296AF : 0x88202B3A;
+        else if (golden) col = back ? 0x50FFD8B0 : 0x66FFE6C8;
+        else if (night) col = back ? 0x2A9AB2D4 : 0x38B8CCE8;
+        else col = back ? 0x50FFFFFF : 0x75FFFFFF;
+        // One path, one fill: overlapping circles no longer show seams, and a flat base gives a proper cloud shape.
+        cloudPath.reset();
+        cloudPath.addCircle(x + 14 * s, y - 2 * s, 12 * s, Path.Direction.CW);
+        cloudPath.addCircle(x + 28 * s, y - 10 * s, 16 * s, Path.Direction.CW);
+        cloudPath.addCircle(x + 44 * s, y - 3 * s, 12 * s, Path.Direction.CW);
+        cloudBase.set(x, y - 2 * s, x + 58 * s, y + 10 * s);
+        cloudPath.addRoundRect(cloudBase, 6 * s, 6 * s, Path.Direction.CW);
         paint.setStyle(Paint.Style.FILL);
-        paint.setShader(new LinearGradient(x, y - 22 * s, x, y + 16 * s, topCol, botCol, Shader.TileMode.CLAMP));
-        c.drawCircle(x, y, 15 * s, paint);
-        c.drawCircle(x + 16 * s, y - 10 * s, 21 * s, paint);
-        c.drawCircle(x + 36 * s, y - 5 * s, 18 * s, paint);
-        c.drawCircle(x + 50 * s, y + 2 * s, 13 * s, paint);
         paint.setShader(null);
+        paint.setColor(col);
+        c.drawPath(cloudPath, paint);
     }
 
     @Override

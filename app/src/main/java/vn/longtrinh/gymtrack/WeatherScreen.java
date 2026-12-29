@@ -406,13 +406,15 @@ final class WeatherScreen {
         if (nowAir != null) {
             int v = nowAir.getValue();
             int[] c = aqiColors(v);
-            TextView chip = tv("AQI " + v + "\n" + aqiWord(v), 13, c[1], true);
-            chip.setBackground(round(c[0], 12));
-            chip.setPadding(dp(10), dp(6), dp(10), dp(6));
+            TextView chip = tv("AQI " + v + "\n" + aqiWord(v), 12, c[1], true);
+            GradientDrawable chipBg = round(c[0], 14);
+            chip.setBackground(chipBg);
+            chip.setPadding(dp(10), dp(5), dp(10), dp(5));
             chip.setMaxLines(3);
             chip.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(0, -2, 1);
-            chipLp.leftMargin = dp(8);
+            LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(-2, -2);
+            chipLp.leftMargin = dp(12);
+            head.addView(new View(act), weight());
             head.addView(chip, chipLp);
         }
         LinearLayout sky = column();
@@ -420,13 +422,13 @@ final class WeatherScreen {
         sky.addView(head);
         if (sunrise > 0 && sunset > 0) {
             LinearLayout sunRow = row();
-            sunRow.addView(tv("🌅 " + Weather.clock(sunrise, tz), 13, 0xFFF8FAFC, true));
+            sunRow.addView(tv("↑ " + Weather.clock(sunrise, tz), 13, 0xFFFDE68A, true));
             View arc = sunArcView(now, sunrise, sunset, night);
             LinearLayout.LayoutParams arcLp = new LinearLayout.LayoutParams(dp(64), dp(34));
             arcLp.leftMargin = dp(8);
             arcLp.rightMargin = dp(8);
             sunRow.addView(arc, arcLp);
-            sunRow.addView(tv("🌇 " + Weather.clock(sunset, tz), 13, 0xFFF8FAFC, true));
+            sunRow.addView(tv("↓ " + Weather.clock(sunset, tz), 13, 0xFFFDBA74, true));
             sky.addView(sunRow, top(8));
         }
 
@@ -454,8 +456,7 @@ final class WeatherScreen {
             sky.addView(pills, top(10));
         }
 
-        boolean golden = !night && sunrise > 0 && sunset > 0
-                && (Math.abs(now - sunrise) < 4500L || Math.abs(now - sunset) < 4500L);
+        boolean golden = WeatherBackground.isGolden(now, sunrise, sunset, night);
         View skyCard = WeatherBackground.wrap(act, sky, kind, night, golden, 16);
         swipeCities(skyCard);
         page.addView(skyCard, top(14));
@@ -513,9 +514,10 @@ final class WeatherScreen {
 
         LinearLayout grid = column();
         LinearLayout header = new LinearLayout(act);
-        for (JSONArray h : cols) {
+        for (int i = 0; i < cols.size(); i++) {
+            JSONArray h = cols.get(i);
             int hour = Instant.ofEpochSecond(h.getLong(0)).atOffset(ZoneOffset.ofTotalSeconds(tz)).getHour();
-            TextView t = cell(hour + "h", MUTED, false, 46, 28);
+            TextView t = cell(i == 0 ? s.t("Now", "Nay") : hour + "h", i == 0 ? TEXT : MUTED, i == 0, 46, 28);
             t.setTextSize(12);
             header.addView(t);
         }
@@ -526,7 +528,9 @@ final class WeatherScreen {
                 if (r < index.length) {
                     int v = h.optInt(index[r], MISSING);
                     boolean wet = r == 1 && v >= 50;
-                    line.addView(cell(fmt(v, ""), wet ? RAIN : TEXT, wet, 46, 34));
+                    TextView tc = cell(fmt(v, ""), wet ? RAIN : TEXT, wet || r == 0, 46, 34);
+                    if (r == 0) tc.setTextSize(16);
+                    line.addView(tc);
                 } else {
                     long hourStart = h.getLong(0) - h.getLong(0) % 3600;
                     Integer v = air.get(hourStart);

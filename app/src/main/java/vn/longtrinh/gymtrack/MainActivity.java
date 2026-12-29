@@ -1225,7 +1225,20 @@ public class MainActivity extends Activity {
             where.setEllipsize(TextUtils.TruncateAt.END);
             mid.addView(where);
             if (w.sunrise > 0 && w.sunset > 0) {
-                mid.addView(text("🌅 " + Weather.clock(w.sunrise, w.tz) + "   🌇 " + Weather.clock(w.sunset, w.tz), 14, white, true));
+                LinearLayout sun = row();
+                TextView up = text("↑ " + Weather.clock(w.sunrise, w.tz), 12, 0xFFFDE68A, true);
+                TextView down = text("↓ " + Weather.clock(w.sunset, w.tz), 12, 0xFFFDBA74, true);
+                for (TextView chip : new TextView[]{up, down}) {
+                    GradientDrawable g = round(0x2EFFFFFF, 12);
+                    g.setStroke(dp(1), 0x40FFFFFF);
+                    chip.setBackground(g);
+                    chip.setPadding(dp(9), dp(2), dp(9), dp(2));
+                }
+                sun.addView(up);
+                LinearLayout.LayoutParams sunGap = new LinearLayout.LayoutParams(-2, -2);
+                sunGap.leftMargin = dp(6);
+                sun.addView(down, sunGap);
+                mid.addView(sun, top(4));
             }
         } else {
             String hint = homeTab > 0 ? s.t("Tap to load this city's weather", "Chạm để tải thời tiết thành phố này") : Weather.error(s);
@@ -1250,7 +1263,7 @@ public class MainActivity extends Activity {
         TextView credit = text("Weather data provided by Visual Crossing Weather", 10, w.ok ? 0xB3FFFFFF : MUTED, false);
         credit.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.visualcrossing.com/"))));
         card.addView(credit, top(6));
-        View shown = w.ok ? WeatherBackground.wrap(this, card, w.kind, night, 16) : card;
+        View shown = w.ok ? WeatherBackground.wrap(this, card, w.kind, night, WeatherBackground.isGolden(now, w.sunrise, w.sunset, night), 16) : card;
         shown.setOnClickListener(open);
         shown.setOnLongClickListener(settings);
         return shown;
@@ -1269,6 +1282,8 @@ public class MainActivity extends Activity {
             cell.addView(text(known ? h.pop + "%" : "–", 14, 0xFFFFFFFF, known && h.pop >= 50));
             line.addView(cell, new LinearLayout.LayoutParams(dp(46), LinearLayout.LayoutParams.WRAP_CONTENT));
         }
+        line.setBackground(round(0x24FFFFFF, 14));
+        line.setPadding(dp(4), dp(6), dp(4), dp(6));
         HorizontalScrollView scroll = new HorizontalScrollView(this);
         scroll.setHorizontalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
