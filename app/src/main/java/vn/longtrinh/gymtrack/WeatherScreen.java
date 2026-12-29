@@ -262,9 +262,9 @@ final class WeatherScreen {
         nav.addView(pill("‹", card, () -> go(-1)));
         LinearLayout center = column();
         center.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView title = tv((tab == 0 ? "📍 " : "") + name(tab), 18, TEXT, true);
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
+        TextView title = tv((tab == 0 ? "📍 " : "") + name(tab), 17, TEXT, true);
+        title.setMaxLines(2);
+        title.setGravity(Gravity.CENTER_HORIZONTAL);
         center.addView(title);
         center.addView(tv(tab == 0 ? (s.prefs.getBoolean("exact_loc", false) ? s.t("Exact location (GPS)", "Vị trí chính xác (GPS)")
                 : s.t("Automatic location", "Vị trí tự động")) : s.t("Fixed city", "Thành phố cố định"), 12, MUTED, false));
@@ -361,28 +361,48 @@ final class WeatherScreen {
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
         tp.leftMargin = dp(12);
         head.addView(temp, tp);
+        LinearLayout sky = column();
+        sky.setPadding(dp(14), dp(12), dp(14), dp(12));
+        sky.addView(head);
+
+        // Layout 3: low sun arc with big Rise / Set columns in a frosted box
+        if (sunrise > 0 && sunset > 0) {
+            LinearLayout sunBox = row();
+            GradientDrawable sunBg = round(0x26FFFFFF, 14);
+            sunBg.setStroke(dp(1), 0x40FFFFFF);
+            sunBox.setBackground(sunBg);
+            sunBox.setPadding(dp(10), dp(8), dp(10), dp(8));
+
+            LinearLayout riseCol = column();
+            riseCol.setGravity(Gravity.CENTER_HORIZONTAL);
+            riseCol.addView(tv("↑ " + s.t("Rise", "Mọc"), 11, 0xFFFDE68A, false));
+            riseCol.addView(tv(Weather.clock(sunrise, tz), 15, 0xFFFFFFFF, true));
+            sunBox.addView(riseCol, new LinearLayout.LayoutParams(dp(56), -2));
+
+            LinearLayout.LayoutParams arcLp = new LinearLayout.LayoutParams(0, dp(48), 1);
+            arcLp.leftMargin = dp(8);
+            arcLp.rightMargin = dp(8);
+            sunBox.addView(new SunPathView(act, now, sunrise, sunset, "", "", ""), arcLp);
+
+            LinearLayout setCol = column();
+            setCol.setGravity(Gravity.CENTER_HORIZONTAL);
+            setCol.addView(tv("↓ " + s.t("Set", "Lặn"), 11, 0xFFFDBA74, false));
+            setCol.addView(tv(Weather.clock(sunset, tz), 15, 0xFFFFFFFF, true));
+            sunBox.addView(setCol, new LinearLayout.LayoutParams(dp(56), -2));
+
+            sky.addView(sunBox, top(10));
+        }
+
+        // Full-width AQI pill so long labels never clip
         java.util.Map.Entry<Long, Integer> nowAir = air.floorEntry(now);
         if (nowAir != null) {
             int v = nowAir.getValue();
             int[] c = aqiColors(v);
-            TextView chip = tv("AQI " + v + "\n" + aqiWord(v), 12, c[1], true);
-            GradientDrawable chipBg = round(c[0], 14);
-            chip.setBackground(chipBg);
-            chip.setPadding(dp(10), dp(5), dp(10), dp(5));
-            chip.setMaxLines(3);
-            chip.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(-2, -2);
-            chipLp.leftMargin = dp(12);
-            head.addView(new View(act), weight());
-            head.addView(chip, chipLp);
-        }
-        LinearLayout sky = column();
-        sky.setPadding(dp(14), dp(12), dp(14), dp(12));
-        sky.addView(head);
-        if (sunrise > 0 && sunset > 0) {
-            LinearLayout.LayoutParams sunLp = new LinearLayout.LayoutParams(-1, dp(96));
-            sunLp.topMargin = dp(8);
-            sky.addView(new SunPathView(act, now, sunrise, sunset, "↑ " + Weather.clock(sunrise, tz), "↓ " + Weather.clock(sunset, tz), ""), sunLp);
+            TextView chip = tv("AQI " + v + " · " + aqiWord(v), 12, c[1], true);
+            chip.setBackground(round(c[0], 12));
+            chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+            chip.setGravity(Gravity.CENTER_VERTICAL);
+            sky.addView(chip, top(10));
         }
 
         // Frosted mini stat pills from the current hour

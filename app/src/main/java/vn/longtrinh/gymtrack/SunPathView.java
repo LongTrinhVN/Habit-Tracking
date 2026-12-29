@@ -57,10 +57,11 @@ final class SunPathView extends View {
     protected void onDraw(Canvas c) {
         float w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0 || sunset <= sunrise) return;
-        boolean mini = w < dp(160);
-        float band = dp(mini ? 15 : 22);
+        boolean noText = riseText.isEmpty() && setText.isEmpty() && caption.isEmpty();
+        boolean mini = !noText && w < dp(160);
+        float band = noText ? dp(6) : dp(mini ? 15 : 22);
         float hy = h - band;
-        float cx = w / 2f, rx = w / 2f - dp(mini ? 10 : 14), ry = hy - dp(mini ? 6 : 10);
+        float cx = w / 2f, rx = w / 2f - dp(noText ? 8 : mini ? 10 : 14), ry = hy - dp(noText ? 8 : mini ? 6 : 10);
         if (ry <= 0 || rx <= 0) return;
         boolean day = now >= sunrise && now <= sunset;
         float prog = day ? (float) (now - sunrise) / (sunset - sunrise) : 0f;
@@ -89,31 +90,35 @@ final class SunPathView extends View {
                 if (i == 0) path.moveTo(px(cx, rx, t), py(hy, ry, t));
                 else path.lineTo(px(cx, rx, t), py(hy, ry, t));
             }
-            p.setStrokeWidth(dp(3));
+            p.setStrokeWidth(dp(noText ? 2.5f : 3));
             p.setColor(0xFFFDE68A);
             c.drawPath(path, p);
         }
 
-        // horizon band
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(0x73081028);
-        c.drawRect(0, hy, w, h, p);
+        // horizon band (only when text sits inside)
+        if (!noText) {
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0x73081028);
+            c.drawRect(0, hy, w, h, p);
+        }
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(dp(1));
-        p.setColor(0x80FFFFFF);
+        p.setColor(0x8CFFFFFF);
         c.drawLine(0, hy, w, hy, p);
 
         // sun, or moon waiting at the end of the arc
         float t = day ? prog : (now < sunrise ? 0f : 1f);
         float sx = px(cx, rx, t), sy = day ? py(hy, ry, t) : hy;
-        float glow = dp(mini ? 13 : 20);
+        float glow = dp(noText ? 12 : mini ? 13 : 20);
         p.setStyle(Paint.Style.FILL);
         p.setShader(new RadialGradient(sx, sy, glow, day ? new int[]{0xF2FFF0AA, 0x00FFDC78} : new int[]{0xB3DCE6FF, 0x00DCE6FF},
                 null, Shader.TileMode.CLAMP));
         c.drawCircle(sx, sy, glow, p);
         p.setShader(null);
         p.setColor(day ? 0xFFFFF3B0 : 0xFFE8EEFC);
-        c.drawCircle(sx, sy, dp(mini ? 4 : 6), p);
+        c.drawCircle(sx, sy, dp(noText ? 4.5f : mini ? 4 : 6), p);
+
+        if (noText) return;
 
         // texts in the horizon band
         p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
