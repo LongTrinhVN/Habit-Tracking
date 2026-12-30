@@ -49,6 +49,7 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.text.TextUtils;
 import android.widget.Toast;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -1214,13 +1215,8 @@ public class MainActivity extends Activity {
         r.addView(text(w.ok ? Weather.emoji(w.kind, night, w.icon) : "☁️", 30, TEXT, false));
         LinearLayout mid = column();
         if (w.ok) {
-            LinearLayout line = row();
-            line.addView(text(w.temp + "°", 30, white, true));
-            LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-2, -2);
-            gap.leftMargin = dp(10);
-            line.addView(text(Weather.popText(s, w), 16, white, true), gap);
-            mid.addView(line);
-            TextView where = text((homeTab == 0 ? "📍 " : "🏙️ ") + Weather.placeLabel(s, w) + " · " + Weather.updated(w), 12, soft, false);
+            mid.addView(text(w.temp + "°", 32, white, true));
+            TextView where = text((homeTab == 0 ? "📍 " : "🏙️ ") + Weather.placeLabel(s, w), 12, soft, false);
             where.setSingleLine(true);
             where.setEllipsize(TextUtils.TruncateAt.END);
             mid.addView(where);
@@ -1237,6 +1233,70 @@ public class MainActivity extends Activity {
             r.addView(new SunPathView(this, now, w.sunrise, w.sunset, "↑ " + Weather.clock(w.sunrise, w.tz), "↓ " + Weather.clock(w.sunset, w.tz), ""), arcLp);
         }
         card.addView(r);
+        if (w.ok) {
+            LinearLayout chips = row();
+            int curAqi = -1, curRh = Weather.MISSING;
+            try {
+                JSONObject d = null;
+                if (homeTab == 0) {
+                    String raw = s.prefs.getString("w_detail", "");
+                    if (!raw.isEmpty()) d = new JSONObject(raw);
+                } else {
+                    d = Weather.cities(s.prefs).getJSONObject(homeTab - 1).optJSONObject("d");
+                }
+                if (d != null) {
+                    JSONArray aqiArr = d.optJSONArray("aqi");
+                    if (aqiArr != null) {
+                        long bestT = -1;
+                        for (int i = 0; i < aqiArr.length(); i++) {
+                            JSONArray e = aqiArr.optJSONArray(i);
+                            if (e != null && e.optLong(0) <= now && e.optLong(0) > bestT) {
+                                bestT = e.optLong(0);
+                                curAqi = e.optInt(1, -1);
+                            }
+                        }
+                    }
+                    JSONArray hrs = d.optJSONArray("hours");
+                    if (hrs != null) {
+                        for (int i = 0; i < hrs.length(); i++) {
+                            JSONArray h = hrs.optJSONArray(i);
+                            if (h != null && h.optLong(0) + 3600 > now) {
+                                curRh = h.optInt(4, Weather.MISSING);
+                                break;
+                            }
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            if (curAqi >= 0) {
+                int[] ac = WeatherScreen.aqiColors(curAqi);
+                TextView aqiChip = text("AQI " + curAqi, 12, ac[1], true);
+                aqiChip.setBackground(round(ac[0], 12));
+                aqiChip.setPadding(dp(9), dp(2), dp(9), dp(2));
+                LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-2, -2);
+                gp.rightMargin = dp(6);
+                chips.addView(aqiChip, gp);
+            }
+            if (curRh != Weather.MISSING) {
+                TextView rhChip = text(s.t("RH ", "Ẩm ") + curRh + "%", 12, white, true);
+                GradientDrawable rg = round(0x2EFFFFFF, 12);
+                rg.setStroke(dp(1), 0x40FFFFFF);
+                rhChip.setBackground(rg);
+                rhChip.setPadding(dp(9), dp(2), dp(9), dp(2));
+                LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-2, -2);
+                gp.rightMargin = dp(6);
+                chips.addView(rhChip, gp);
+            }
+            String popLabel = "💧 " + Weather.popText(s, w).replaceFirst("^(Rain|Mưa) ", "");
+            TextView rainChip = text(popLabel, 12, white, true);
+            GradientDrawable pg = round(0x2EFFFFFF, 12);
+            pg.setStroke(dp(1), 0x40FFFFFF);
+            rainChip.setBackground(pg);
+            rainChip.setPadding(dp(9), dp(2), dp(9), dp(2));
+            chips.addView(rainChip);
+            card.addView(chips, top(6));
+        }
         if (places > 1) {
             LinearLayout dots = row();
             dots.setGravity(Gravity.CENTER);
