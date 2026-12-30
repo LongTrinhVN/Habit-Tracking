@@ -1211,31 +1211,8 @@ public class MainActivity extends Activity {
             weatherSettings();
             return true;
         };
-        LinearLayout r = row();
-        r.addView(text(w.ok ? Weather.emoji(w.kind, night, w.icon) : "☁️", 30, TEXT, false));
-        LinearLayout mid = column();
+        int curAqi = -1, curRh = Weather.MISSING, curFeels = Weather.MISSING;
         if (w.ok) {
-            mid.addView(text(w.temp + "°", 32, white, true));
-            TextView where = text((homeTab == 0 ? "📍 " : "🏙️ ") + Weather.placeLabel(s, w), 12, soft, false);
-            where.setSingleLine(true);
-            where.setEllipsize(TextUtils.TruncateAt.END);
-            mid.addView(where);
-        } else {
-            String hint = homeTab > 0 ? s.t("Tap to load this city's weather", "Chạm để tải thời tiết thành phố này") : Weather.error(s);
-            mid.addView(text(hint.isEmpty() ? s.t("Tap to load the weather", "Chạm để tải thời tiết") : hint, 13, MUTED, false));
-        }
-        LinearLayout.LayoutParams place = weight();
-        place.leftMargin = dp(12);
-        r.addView(mid, place);
-        if (w.ok && w.sunrise > 0 && w.sunset > 0) {
-            LinearLayout.LayoutParams arcLp = new LinearLayout.LayoutParams(dp(96), dp(58));
-            arcLp.leftMargin = dp(6);
-            r.addView(new SunPathView(this, now, w.sunrise, w.sunset, "↑ " + Weather.clock(w.sunrise, w.tz), "↓ " + Weather.clock(w.sunset, w.tz), ""), arcLp);
-        }
-        card.addView(r);
-        if (w.ok) {
-            LinearLayout chips = row();
-            int curAqi = -1, curRh = Weather.MISSING;
             try {
                 JSONObject d = null;
                 if (homeTab == 0) {
@@ -1245,6 +1222,7 @@ public class MainActivity extends Activity {
                     d = Weather.cities(s.prefs).getJSONObject(homeTab - 1).optJSONObject("d");
                 }
                 if (d != null) {
+                    curFeels = d.optInt("feels", Weather.MISSING);
                     JSONArray aqiArr = d.optJSONArray("aqi");
                     if (aqiArr != null) {
                         long bestT = -1;
@@ -1269,6 +1247,44 @@ public class MainActivity extends Activity {
                 }
             } catch (Exception ignored) {
             }
+        }
+        LinearLayout r = row();
+        r.addView(text(w.ok ? Weather.emoji(w.kind, night, w.icon) : "☁️", 30, TEXT, false));
+        LinearLayout mid = column();
+        if (w.ok) {
+            LinearLayout tempLine = row();
+            tempLine.addView(text(w.temp + "°", 32, white, true));
+            if (curFeels != Weather.MISSING) {
+                TextView feelChip = text(s.t("Feels ", "Cảm giác ") + curFeels + "°", 11, white, true);
+                GradientDrawable fg = round(0x2EFFFFFF, 12);
+                fg.setStroke(dp(1), 0x40FFFFFF);
+                feelChip.setBackground(fg);
+                feelChip.setPadding(dp(8), dp(2), dp(8), dp(2));
+                feelChip.setSingleLine(true);
+                LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-2, -2);
+                fp.leftMargin = dp(8);
+                tempLine.addView(feelChip, fp);
+            }
+            mid.addView(tempLine);
+            TextView where = text((homeTab == 0 ? "📍 " : "🏙️ ") + Weather.placeLabel(s, w), 12, soft, false);
+            where.setSingleLine(true);
+            where.setEllipsize(TextUtils.TruncateAt.END);
+            mid.addView(where);
+        } else {
+            String hint = homeTab > 0 ? s.t("Tap to load this city's weather", "Chạm để tải thời tiết thành phố này") : Weather.error(s);
+            mid.addView(text(hint.isEmpty() ? s.t("Tap to load the weather", "Chạm để tải thời tiết") : hint, 13, MUTED, false));
+        }
+        LinearLayout.LayoutParams place = weight();
+        place.leftMargin = dp(12);
+        r.addView(mid, place);
+        if (w.ok && w.sunrise > 0 && w.sunset > 0) {
+            LinearLayout.LayoutParams arcLp = new LinearLayout.LayoutParams(dp(96), dp(58));
+            arcLp.leftMargin = dp(6);
+            r.addView(new SunPathView(this, now, w.sunrise, w.sunset, "↑ " + Weather.clock(w.sunrise, w.tz), "↓ " + Weather.clock(w.sunset, w.tz), ""), arcLp);
+        }
+        card.addView(r);
+        if (w.ok) {
+            LinearLayout chips = row();
             if (curAqi >= 0) {
                 int[] ac = WeatherScreen.aqiColors(curAqi);
                 TextView aqiChip = text("AQI " + curAqi, 12, ac[1], true);
